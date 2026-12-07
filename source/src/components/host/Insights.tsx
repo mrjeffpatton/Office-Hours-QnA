@@ -89,7 +89,7 @@ export function Insights() {
             note="Do people post ahead, so you walk in prepared?"
           />
           <Stat label="Posted anonymously" value={pct(anonPosts, attendeePosts.length)} note={`${anonPosts} of ${attendeePosts.length} attendee posts`} />
-          <Stat label="Votes per visitor" value={visitors ? (totalVotes / visitors).toFixed(1) : "—"} note={`${totalVotes} votes from ${voters} people`} />
+          <Stat label="Votes per visitor" value={visitors ? (totalVotes / visitors).toFixed(1) : "—"} note={`${totalVotes} votes in all, from ${voters} people since counting began`} />
         </div>
       </section>
 
