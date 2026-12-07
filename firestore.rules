@@ -1,0 +1,102 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function path(p) { return /databases/$(database)/documents/$(p); }
+    function isHost(b) {
+      return signedIn() && exists(/databases/$(database)/documents/boards/$(b)/hosts/$(request.auth.uid));
+    }
+    function shortText(s, max) { return s is string && s.size() <= max; }
+
+    match /boards/{b} {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && shortText(request.resource.data.title, 200) && request.resource.data.title.size() > 0
+        && shortText(request.resource.data.zoomUrl, 500)
+        && shortText(request.resource.data.about, 2000)
+        && request.resource.data.startsAt is number;
+      allow update: if isHost(b)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && shortText(request.resource.data.title, 200)
+        && shortText(request.resource.data.zoomUrl, 500)
+        && shortText(request.resource.data.about, 2000);
+      allow delete: if false;
+
+      // The host key. Nobody can read it; rules compare against it.
+      match /private/{doc} {
+        allow read, update, delete: if false;
+        allow create: if signedIn() && doc == 'key'
+          && getAfter(/databases/$(database)/documents/boards/$(b)).data.createdBy == request.auth.uid
+          && shortText(request.resource.data.key, 100) && request.resource.data.key.size() >= 20;
+      }
+
+      // Each host's browser registers here by presenting the host key from the host link.
+      match /hosts/{uid} {
+        allow get: if signedIn() && uid == request.auth.uid;
+        allow list, update, delete: if false;
+        allow create: if signedIn() && uid == request.auth.uid
+          && request.resource.data.key == getAfter(/databases/$(database)/documents/boards/$(b)/private/key).data.key;
+      }
+
+      match /questions/{q} {
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.authorUid == request.auth.uid
+          && shortText(request.resource.data.text, 1000) && request.resource.data.text.size() > 0
+          && request.resource.data.kind in ['question', 'topic']
+          && shortText(request.resource.data.name, 80)
+          && request.resource.data.anon is bool
+          && (request.resource.data.anon == false || request.resource.data.name == '')
+          && request.resource.data.votes == 0
+          && request.resource.data.answered == false
+          && request.resource.data.createdAt == request.time
+          && (request.resource.data.seeded == false || isHost(b));
+        allow update: if isHost(b)
+          || (signedIn()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+              && (
+                (request.resource.data.votes == resource.data.votes + 1
+                  && !exists(/databases/$(database)/documents/boards/$(b)/votes/$(request.auth.uid + '_' + q))
+                  && existsAfter(/databases/$(database)/documents/boards/$(b)/votes/$(request.auth.uid + '_' + q)))
+                ||
+                (request.resource.data.votes == resource.data.votes - 1
+                  && exists(/databases/$(database)/documents/boards/$(b)/votes/$(request.auth.uid + '_' + q))
+                  && !existsAfter(/databases/$(database)/documents/boards/$(b)/votes/$(request.auth.uid + '_' + q)))
+              ));
+        allow delete: if isHost(b);
+      }
+
+      // One vote per browser per question: the id is <uid>_<questionId>.
+      match /votes/{v} {
+        allow read: if signedIn() && resource.data.uid == request.auth.uid;
+        allow create: if signedIn()
+          && v == request.auth.uid + '_' + request.resource.data.qid
+          && request.resource.data.uid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/boards/$(b)/questions/$(request.resource.data.qid)).data.votes
+             == get(/databases/$(database)/documents/boards/$(b)/questions/$(request.resource.data.qid)).data.votes + 1;
+        allow delete: if signedIn()
+          && resource.data.uid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/boards/$(b)/questions/$(resource.data.qid)).data.votes
+             == get(/databases/$(database)/documents/boards/$(b)/questions/$(resource.data.qid)).data.votes - 1;
+        allow update: if false;
+      }
+
+      // Details people add to a question, without changing the original.
+      match /comments/{c} {
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.authorUid == request.auth.uid
+          && shortText(request.resource.data.text, 1000) && request.resource.data.text.size() > 0
+          && shortText(request.resource.data.qid, 100)
+          && shortText(request.resource.data.name, 80)
+          && request.resource.data.anon is bool
+          && (request.resource.data.anon == false || request.resource.data.name == '')
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isHost(b);
+      }
+    }
+  }
+}
