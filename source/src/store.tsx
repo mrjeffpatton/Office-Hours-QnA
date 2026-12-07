@@ -1,0 +1,431 @@
+import { initializeApp } from "firebase/app";
+import { getAuth, onAuthStateChanged, signInAnonymously, type User } from "firebase/auth";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getFirestore,
+  increment,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Timestamp,
+} from "firebase/firestore";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { firebaseConfig } from "./config";
+import type { Addition, Board, Drawing, EventType, FollowUp, Kind, Phase, Question, UsageEvent } from "./types";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const params = new URLSearchParams(location.search);
+export const boardId = params.get("b");
+const hostKeyFromLink = new URLSearchParams(location.hash.slice(1)).get("host");
+
+const baseUrl = () => location.origin + location.pathname;
+export const attendeeLink = (id: string) => `${baseUrl()}?b=${id}`;
+export const hostLink = (id: string, key: string) => `${baseUrl()}?b=${id}#host=${key}`;
+
+const store = {
+  get(k: string) {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set(k: string, v: string) {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* private mode */
+    }
+  },
+};
+export const remembered = store;
+
+const ms = (t: unknown): number =>
+  t && typeof (t as Timestamp).toMillis === "function" ? (t as Timestamp).toMillis() : typeof t === "number" ? t : Date.now();
+
+const randomKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+const JUST_ANSWERED_MS = 6000;
+const FRESH_MS = 9000;
+
+export interface NewQuestion {
+  kind: Kind;
+  text: string;
+  author: string | null;
+  onBehalfBy: string | null;
+}
+
+function toBoard(d: Record<string, unknown>): Board {
+  return {
+    title: String(d.title ?? ""),
+    client: String(d.client ?? ""),
+    hosts: String(d.hosts ?? "Jeff Patton and Janice"),
+    about: String(d.about ?? ""),
+    zoomUrl: String(d.zoomUrl ?? ""),
+    startsAt: Number(d.startsAt ?? 0),
+    phase: (["before", "live", "after"].includes(String(d.phase)) ? d.phase : "before") as Phase,
+    nowId: (d.nowId as string) ?? null,
+    recordingUrl: String(d.recordingUrl ?? ""),
+    createdBy: String(d.createdBy ?? ""),
+  };
+}
+
+function useOfficeHours() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [board, setBoard] = useState<Board | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [rawQuestions, setRawQuestions] = useState<Omit<Question, "additions">[]>([]);
+  const [additions, setAdditions] = useState<Addition[]>([]);
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [myVotes, setMyVotes] = useState<Set<string>>(new Set());
+  const [events, setEvents] = useState<UsageEvent[]>([]);
+  const [isHost, setIsHost] = useState(false);
+  const [hostChecked, setHostChecked] = useState(false);
+  const [justAnswered, setJustAnswered] = useState<string[]>([]);
+  const [fresh, setFresh] = useState<string[]>([]);
+  const [pendingVotes, setPendingVotes] = useState<Set<string>>(new Set());
+
+  const seen = useRef<Map<string, boolean> | null>(null);
+  const boardRef = useRef<Board | null>(null);
+  boardRef.current = board;
+  const isHostRef = useRef(false);
+  isHostRef.current = isHost;
+
+  useEffect(() => {
+    const off = onAuthStateChanged(auth, (u) => u && setUser(u));
+    signInAnonymously(auth).catch((e: Error) => setAuthError(e.message));
+    return off;
+  }, []);
+
+  // Host check: a browser that has opened the host link once stays a host on this board.
+  useEffect(() => {
+    if (!user || !boardId) return;
+    const key = hostKeyFromLink || store.get(`ohqa-host-${boardId}`);
+    const ref = doc(db, "boards", boardId, "hosts", user.uid);
+    (async () => {
+      try {
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          setIsHost(true);
+        } else if (key) {
+          await setDoc(ref, { key });
+          setIsHost(true);
+        }
+        if (key) store.set(`ohqa-host-${boardId}`, key);
+      } catch {
+        setIsHost(false);
+      } finally {
+        setHostChecked(true);
+      }
+    })();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !boardId) return;
+    const offs = [
+      onSnapshot(
+        doc(db, "boards", boardId),
+        (s) => (s.exists() ? setBoard(toBoard(s.data())) : setMissing(true)),
+        () => setMissing(true),
+      ),
+      onSnapshot(collection(db, "boards", boardId, "questions"), (s) => {
+        const list = s.docs.map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            kind: (x.kind === "topic" ? "topic" : "question") as Kind,
+            text: String(x.text ?? ""),
+            author: x.anon ? null : String(x.name || "Someone"),
+            onBehalfBy: (x.onBehalfBy as string) || null,
+            authorUid: String(x.authorUid ?? ""),
+            votes: Number(x.votes ?? 0),
+            answered: Boolean(x.answered),
+            answeredAt: x.answeredAt ? Number(x.answeredAt) : null,
+            answer: String(x.answer ?? ""),
+            timestamp: String(x.timestamp ?? ""),
+            followUp: (["carry", "written", "drop"].includes(x.followUp) ? x.followUp : "carry") as FollowUp,
+            mergedInto: (x.mergedInto as string) || null,
+            seeded: Boolean(x.seeded),
+            createdAt: ms(x.createdAt),
+          };
+        });
+        // Mark what changed since the first load: new posts slide in; answered ones linger briefly.
+        if (seen.current) {
+          const prev = seen.current;
+          const newIds = list.filter((q) => !prev.has(q.id)).map((q) => q.id);
+          const nowAnswered = list.filter((q) => q.answered && prev.get(q.id) === false).map((q) => q.id);
+          if (newIds.length) {
+            setFresh((f) => [...f, ...newIds]);
+            setTimeout(() => setFresh((f) => f.filter((id) => !newIds.includes(id))), FRESH_MS);
+          }
+          if (nowAnswered.length) {
+            setJustAnswered((j) => [...j, ...nowAnswered]);
+            setTimeout(() => setJustAnswered((j) => j.filter((id) => !nowAnswered.includes(id))), JUST_ANSWERED_MS);
+          }
+        }
+        seen.current = new Map(list.map((q) => [q.id, q.answered]));
+        setRawQuestions(list);
+      }),
+      onSnapshot(collection(db, "boards", boardId, "comments"), (s) =>
+        setAdditions(
+          s.docs
+            .map((d) => {
+              const x = d.data();
+              return {
+                id: d.id,
+                qid: String(x.qid ?? ""),
+                author: x.anon ? null : String(x.name || "Someone"),
+                text: String(x.text ?? ""),
+                createdAt: ms(x.createdAt),
+              };
+            })
+            .sort((a, b) => a.createdAt - b.createdAt),
+        ),
+      ),
+      onSnapshot(collection(db, "boards", boardId, "drawings"), (s) =>
+        setDrawings(
+          s.docs.map((d) => {
+            const x = d.data();
+            return { id: d.id, title: String(x.title ?? ""), dataUrl: String(x.dataUrl ?? ""), qids: (x.qids as string[]) ?? [] };
+          }),
+        ),
+      ),
+      onSnapshot(query(collection(db, "boards", boardId, "votes"), where("uid", "==", user.uid)), (s) =>
+        setMyVotes(new Set(s.docs.map((d) => String(d.data().qid)))),
+      ),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [user]);
+
+  // Hosts see usage data; nobody else can read it.
+  useEffect(() => {
+    if (!isHost || !boardId) return;
+    return onSnapshot(collection(db, "boards", boardId, "events"), (s) =>
+      setEvents(
+        s.docs.map((d) => {
+          const x = d.data();
+          return { type: x.type as EventType, uid: String(x.uid), at: ms(x.at), phase: x.phase as Phase, anon: Boolean(x.anon) };
+        }),
+      ),
+    );
+  }, [isHost]);
+
+  const log = useCallback(
+    (type: EventType, extra: { anon?: boolean } = {}) => {
+      if (!user || !boardId || isHostRef.current) return;
+      const phase = boardRef.current?.phase ?? "before";
+      addDoc(collection(db, "boards", boardId, "events"), {
+        type,
+        uid: user.uid,
+        phase,
+        anon: Boolean(extra.anon),
+        at: serverTimestamp(),
+      }).catch(() => {
+        /* usage data is best-effort */
+      });
+    },
+    [user],
+  );
+
+  // One visit per page load.
+  const visited = useRef(false);
+  useEffect(() => {
+    if (board && user && hostChecked && !visited.current) {
+      visited.current = true;
+      if (!isHost) log("visit");
+    }
+  }, [board, user, hostChecked, isHost, log]);
+
+  const questions: Question[] = useMemo(
+    () =>
+      rawQuestions
+        .filter((q) => !q.mergedInto)
+        .map((q) => ({ ...q, additions: additions.filter((a) => a.qid === q.id) })),
+    [rawQuestions, additions],
+  );
+
+  const actions = useMemo(() => {
+    if (!user || !boardId) return null;
+    const b = boardId;
+    const qref = (id: string) => doc(db, "boards", b, "questions", id);
+
+    const add = async (item: NewQuestion, seeded: boolean) => {
+      await addDoc(collection(db, "boards", b, "questions"), {
+        text: item.text,
+        kind: item.kind,
+        name: item.author ?? "",
+        anon: item.author === null,
+        onBehalfBy: item.onBehalfBy ?? "",
+        authorUid: user.uid,
+        votes: 0,
+        answered: false,
+        seeded,
+        createdAt: serverTimestamp(),
+      });
+    };
+
+    return {
+      post: async (item: NewQuestion) => {
+        await add(item, false);
+        log("post", { anon: item.author === null });
+      },
+      seed: async (items: NewQuestion[]) => {
+        for (const item of items) await add(item, true);
+      },
+      /** One vote per person, enforced by the database; taps while a vote is saving are ignored. */
+      vote: async (qid: string) => {
+        if (pendingVotes.has(qid)) return;
+        setPendingVotes((p) => new Set(p).add(qid));
+        const had = myVotes.has(qid);
+        const batch = writeBatch(db);
+        const vref = doc(db, "boards", b, "votes", `${user.uid}_${qid}`);
+        if (had) batch.delete(vref);
+        else batch.set(vref, { uid: user.uid, qid });
+        batch.update(qref(qid), { votes: increment(had ? -1 : 1) });
+        try {
+          await batch.commit();
+          log(had ? "unvote" : "vote");
+        } finally {
+          setPendingVotes((p) => {
+            const n = new Set(p);
+            n.delete(qid);
+            return n;
+          });
+        }
+      },
+      addDetail: async (qid: string, author: string | null, text: string) => {
+        await addDoc(collection(db, "boards", b, "comments"), {
+          qid,
+          text,
+          name: author ?? "",
+          anon: author === null,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+        });
+        log("detail", { anon: author === null });
+      },
+      markAnswered: async (qid: string) => {
+        const patch: Record<string, unknown> = { answered: true, answeredAt: Date.now() };
+        await updateDoc(qref(qid), patch);
+        if (boardRef.current?.nowId === qid) await updateDoc(doc(db, "boards", b), { nowId: null });
+      },
+      reopen: (qid: string) => updateDoc(qref(qid), { answered: false, answeredAt: null }),
+      setNow: (qid: string | null) => updateDoc(doc(db, "boards", b), { nowId: qid }),
+      setPhase: (phase: Phase) => updateDoc(doc(db, "boards", b), { phase, ...(phase !== "live" ? { nowId: null } : {}) }),
+      updateBoard: (patch: Partial<Pick<Board, "title" | "client" | "hosts" | "about" | "zoomUrl" | "startsAt" | "recordingUrl">>) =>
+        updateDoc(doc(db, "boards", b), patch),
+      patchQuestion: (qid: string, patch: Partial<{ text: string; kind: Kind; answer: string; timestamp: string; followUp: FollowUp }>) =>
+        updateDoc(qref(qid), patch),
+      deleteQuestion: (qid: string) => deleteDoc(qref(qid)),
+      deleteDetail: (id: string) => deleteDoc(doc(db, "boards", b, "comments", id)),
+      /** Fold one question into another: votes add up, details move over, and the merged wording stays visible as a detail. */
+      merge: async (fromId: string, intoId: string) => {
+        const from = rawQuestions.find((q) => q.id === fromId);
+        if (!from || fromId === intoId) return;
+        const batch = writeBatch(db);
+        batch.update(qref(intoId), { votes: increment(from.votes) });
+        batch.update(qref(fromId), { mergedInto: intoId });
+        for (const a of additions.filter((x) => x.qid === fromId)) {
+          batch.update(doc(db, "boards", b, "comments", a.id), { qid: intoId });
+        }
+        batch.set(doc(collection(db, "boards", b, "comments")), {
+          qid: intoId,
+          text: `Merged in: ${from.text}`,
+          name: from.author ?? "",
+          anon: from.author === null,
+          authorUid: user.uid,
+          createdAt: serverTimestamp(),
+        });
+        await batch.commit();
+      },
+      addDrawing: (title: string, dataUrl: string) =>
+        addDoc(collection(db, "boards", b, "drawings"), { title, dataUrl, qids: [], createdAt: serverTimestamp() }),
+      toggleDrawing: (drawingId: string, qid: string) => {
+        const d = drawings.find((x) => x.id === drawingId);
+        if (!d) return Promise.resolve();
+        const qids = d.qids.includes(qid) ? d.qids.filter((x) => x !== qid) : [...d.qids, qid];
+        return updateDoc(doc(db, "boards", b, "drawings", drawingId), { qids });
+      },
+      deleteDrawing: (drawingId: string) => deleteDoc(doc(db, "boards", b, "drawings", drawingId)),
+    };
+  }, [user, myVotes, pendingVotes, rawQuestions, additions, drawings, log]);
+
+  const hostKey = boardId ? hostKeyFromLink || store.get(`ohqa-host-${boardId}`) || "" : "";
+
+  return {
+    ready: Boolean(user),
+    authError,
+    uid: user?.uid ?? "",
+    boardId,
+    board,
+    missing,
+    questions,
+    drawings,
+    myVotes,
+    pendingVotes,
+    events,
+    isHost,
+    hostChecked,
+    justAnswered,
+    fresh,
+    attendeeLink: boardId ? attendeeLink(boardId) : "",
+    hostLink: boardId && hostKey ? hostLink(boardId, hostKey) : "",
+    log,
+    actions,
+  };
+}
+
+export async function createBoard(input: {
+  title: string;
+  client: string;
+  hosts: string;
+  about: string;
+  zoomUrl: string;
+  startsAt: number;
+}): Promise<{ id: string; key: string }> {
+  const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  const id = doc(collection(db, "boards")).id;
+  const key = randomKey();
+  const batch = writeBatch(db);
+  batch.set(doc(db, "boards", id), {
+    ...input,
+    phase: "before",
+    nowId: null,
+    recordingUrl: "",
+    createdBy: user.uid,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, "boards", id, "private", "key"), { key });
+  batch.set(doc(db, "boards", id, "hosts", user.uid), { key });
+  await batch.commit();
+  store.set(`ohqa-host-${id}`, key);
+  return { id, key };
+}
+
+type Store = ReturnType<typeof useOfficeHours>;
+const Ctx = createContext<Store | null>(null);
+
+export function OfficeHoursProvider({ children }: { children: ReactNode }) {
+  const value = useOfficeHours();
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useStore(): Store {
+  const s = useContext(Ctx);
+  if (!s) throw new Error("useStore must be used inside OfficeHoursProvider");
+  return s;
+}

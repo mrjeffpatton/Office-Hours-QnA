@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-hand: "Caveat", "Comic Sans MS", cursive;
+  --color-ink-soft: var(--ink-soft);
+  --color-brand-dark: var(--brand-dark);
+  --color-brand-bright: var(--brand-bright);
+  --color-night: var(--night);
+  --color-night-foreground: var(--night-foreground);
+  --color-night-muted: var(--night-muted);
+  --color-night-line: var(--night-line);
+  --color-sense: var(--sense);
+  --color-focus: var(--focus);
+  --color-discover: var(--discover);
+  --color-deliver: var(--deliver);
+  --color-success: var(--success);
+  --shadow-card: var(--shadow-card);
+  --animate-slide-in: slide-in 0.5s ease-out both;
+  --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+/* Jeff Patton & Associates brand */
+:root {
+  --radius: 0.75rem;
+  --background: #F7F3EE; /* sand */
+  --foreground: #1B1A19; /* ink */
+  --ink-soft: #4A4643;
+  --card: #ffffff;
+  --primary: #B4541A; /* accent */
+  --primary-foreground: #ffffff;
+  --brand-dark: #8A3F12;
+  --brand-bright: #E07A2E;
+  --muted: #F0EBE4;
+  --muted-foreground: #6B6560;
+  --accent: #F0EBE4;
+  --destructive: #c62828;
+  --border: #ECE7E1;
+  --input: #D3CBC1;
+  --ring: #B4541A;
+  --night: #141312;
+  --night-foreground: #F7F3EE;
+  --night-muted: #BDB3A8;
+  --night-line: #33302D;
+  --sense: #FCEFC2;
+  --focus: #FBE1D2;
+  --discover: #DDF0DE;
+  --deliver: #DCEBF6;
+  --success: #2e7d4f;
+  --shadow-card: 0 1px 2px rgb(27 26 25 / 0.04), 0 8px 24px -12px rgb(27 26 25 / 0.12);
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 800; letter-spacing: -0.01em; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+
+@keyframes slide-in { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@utility eyebrow {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brand-dark);
+}
