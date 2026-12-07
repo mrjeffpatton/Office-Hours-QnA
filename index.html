@@ -319,7 +319,7 @@ function bind() {
       await addDoc(collection(db, 'boards', boardId, 'questions'), { text, kind, name, anon, authorUid: me.uid, votes: 0,
         answered: false, seeded: isHost, createdAt: serverTimestamp() });
       document.getElementById('qt').value = '';
-      if (isHost) { nm.value = ''; an.checked = false; }
+      if (isHost) { document.getElementById('nm').value = ''; document.getElementById('an').checked = false; document.getElementById('nm').disabled = false; }
       toast('Posted');
     } catch (x) { err.textContent = "Couldn't post that. Try again."; }
   });
@@ -331,8 +331,10 @@ function bind() {
     if (!text) { err.textContent = 'Type a detail first.'; return; }
     const anon = store.get('ohqa-anon') === '1' && !isHost, name = anon ? '' : (isHost ? 'Host' : (store.get('ohqa-name') || ''));
     try {
-      await addDoc(collection(db, 'boards', boardId, 'comments'), { qid: f.dataset.q, text, name, anon, authorUid: me.uid, createdAt: serverTimestamp() });
-      ta.value = '';
+      const qid = f.dataset.q;
+      await addDoc(collection(db, 'boards', boardId, 'comments'), { qid, text, name, anon, authorUid: me.uid, createdAt: serverTimestamp() });
+      const cur = [...document.querySelectorAll('.addc')].find(x => x.dataset.q === qid)?.querySelector('textarea');
+      if (cur) cur.value = '';
     } catch { err.textContent = "Couldn't add that. Try again."; }
   }));
   document.querySelectorAll('[data-answer]').forEach(b => b.onclick = async () => {
