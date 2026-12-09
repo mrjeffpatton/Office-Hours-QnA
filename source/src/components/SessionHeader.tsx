@@ -6,11 +6,15 @@ import { useView } from "@/view";
 
 import { Button } from "./button";
 import { Eyebrow, formatWhen, safeHttps } from "./ui";
+import { lengthLabel } from "@/home";
+
+const endTime = (start: number, min: number) =>
+  new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(start + min * 60000);
 
 const HOUR = 60 * 60 * 1000;
 
-function calendarLinks(title: string, about: string, zoomUrl: string, start: number) {
-  const end = start + HOUR;
+function calendarLinks(title: string, about: string, zoomUrl: string, start: number, minutes: number) {
+  const end = start + minutes * 60000;
   const compact = (ts: number) => new Date(ts).toISOString().replace(/[-:]|\.\d{3}/g, "");
   const details = `${about}\n\nJoin on Zoom: ${zoomUrl}\nQuestions board: ${location.href.split("#")[0]}`;
   const google = new URLSearchParams({ action: "TEMPLATE", text: title, dates: `${compact(start)}/${compact(end)}`, details, location: zoomUrl });
@@ -72,7 +76,7 @@ export function SessionHeader() {
   }, []);
   if (!board) return null;
   const zoom = safeHttps(board.zoomUrl);
-  const links = board.startsAt ? calendarLinks(board.title, board.about, board.zoomUrl, board.startsAt) : null;
+  const links = board.startsAt ? calendarLinks(board.title, board.about, board.zoomUrl, board.startsAt, board.durationMin) : null;
 
   return (
     <header className="space-y-5">
@@ -90,6 +94,9 @@ export function SessionHeader() {
             <div className="space-y-3">
               <p className="text-base font-medium text-foreground">
                 {formatWhen(board.startsAt)} <span className="font-normal text-muted-foreground">(your time)</span>
+              </p>
+              <p className="text-sm text-ink-soft">
+                Runs {lengthLabel(board.durationMin)}, until {endTime(board.startsAt, board.durationMin)}
               </p>
               <Countdown target={board.startsAt} />
             </div>
@@ -127,7 +134,7 @@ export function SessionHeader() {
               We're live
             </p>
             <p className="mt-1.5 font-display text-2xl font-extrabold">{sinceStart(board.startsAt)}</p>
-            <p className="mt-1 text-sm text-night-muted">Camera and mic are optional. Keep posting and upvoting here while we talk.</p>
+            <p className="mt-1 text-sm text-night-muted">Until {endTime(board.startsAt, board.durationMin)}. Camera and mic are optional. Keep posting and upvoting here while we talk.</p>
           </div>
           {zoom && (
             <a href={zoom} target="_blank" rel="noreferrer" onClick={() => log("join_zoom")} className="mt-4 block sm:mt-0">

@@ -14,7 +14,14 @@ export interface Board {
   nowId: string | null;
   recordingUrl: string;
   createdBy: string;
+  /** How long the session runs, in minutes. */
+  durationMin: number;
+  /** The hosts' shared list of Q&As this board belongs to ("" if none). */
+  homeId: string;
 }
+
+export const DEFAULT_DURATION = 90;
+export const CLIENTS = ["MedAbility", "Erie Insurance"] as const;
 
 export interface Addition {
   id: string;

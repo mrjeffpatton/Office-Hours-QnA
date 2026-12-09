@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 
 import { BoardView } from "./components/BoardView";
-import { CreateBoard } from "./components/host/CreateBoard";
+import { HomePage } from "./components/host/Home";
 import { Insights } from "./components/host/Insights";
 import { PresenterView } from "./components/host/PresenterView";
 import { SeedQuestions } from "./components/host/SeedQuestions";
@@ -77,7 +77,7 @@ createRoot(document.getElementById("root")!).render(
     ) : (
       <div className="min-h-screen bg-background">
         <Header />
-        <CreateBoard />
+        <HomePage />
       </div>
     )}
     <Toaster position="bottom-center" richColors />

@@ -20,11 +20,13 @@ import {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { firebaseConfig } from "./config";
+import { DEFAULT_DURATION } from "./types";
 import type { Addition, Board, Drawing, EventType, FollowUp, Kind, Phase, Question, UsageEvent } from "./types";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+export { auth, db };
 
 const params = new URLSearchParams(location.search);
 export const boardId = params.get("b");
@@ -80,6 +82,8 @@ function toBoard(d: Record<string, unknown>): Board {
     nowId: (d.nowId as string) ?? null,
     recordingUrl: String(d.recordingUrl ?? ""),
     createdBy: String(d.createdBy ?? ""),
+    durationMin: Number(d.durationMin) > 0 ? Number(d.durationMin) : DEFAULT_DURATION,
+    homeId: String(d.homeId ?? ""),
   };
 }
 
@@ -124,6 +128,11 @@ function useOfficeHours() {
         } else if (key) {
           await setDoc(ref, { key });
           setIsHost(true);
+        } else {
+          // Hosts who share a list of Q&As are hosts of every board on it.
+          const b = await getDoc(doc(db, "boards", boardId));
+          const homeId = String(b.data()?.homeId ?? "");
+          if (homeId && (await getDoc(doc(db, "homes", homeId, "hosts", user.uid))).exists()) setIsHost(true);
         }
         if (key) store.set(`ohqa-host-${boardId}`, key);
       } catch {
@@ -326,7 +335,7 @@ function useOfficeHours() {
       reopen: (qid: string) => updateDoc(qref(qid), { answered: false, answeredAt: null }),
       setNow: (qid: string | null) => updateDoc(doc(db, "boards", b), { nowId: qid }),
       setPhase: (phase: Phase) => updateDoc(doc(db, "boards", b), { phase, ...(phase !== "live" ? { nowId: null } : {}) }),
-      updateBoard: (patch: Partial<Pick<Board, "title" | "client" | "hosts" | "about" | "zoomUrl" | "startsAt" | "recordingUrl">>) =>
+      updateBoard: (patch: Partial<Pick<Board, "title" | "client" | "hosts" | "about" | "zoomUrl" | "startsAt" | "durationMin" | "recordingUrl">>) =>
         updateDoc(doc(db, "boards", b), patch),
       patchQuestion: (qid: string, patch: Partial<{ text: string; kind: Kind; answer: string; timestamp: string; followUp: FollowUp }>) =>
         updateDoc(qref(qid), patch),
@@ -396,6 +405,8 @@ export async function createBoard(input: {
   about: string;
   zoomUrl: string;
   startsAt: number;
+  durationMin: number;
+  homeId?: string;
 }): Promise<{ id: string; key: string }> {
   const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
   const id = doc(collection(db, "boards")).id;

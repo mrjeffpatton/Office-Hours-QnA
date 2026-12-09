@@ -63,6 +63,9 @@ export function HostBar() {
           ))}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <a href={location.origin + location.pathname} className={cn(tab(false), "inline-flex items-center")}>
+            All Q&amp;As
+          </a>
           <button type="button" className={tab(false)} onClick={() => setAsAttendee(true)}>
             View as attendee
           </button>

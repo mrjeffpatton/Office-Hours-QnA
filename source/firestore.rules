@@ -3,8 +3,16 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    // Hosts who share a list of Q&As (a "home") are hosts of every board on it.
+    function homeHost(h) {
+      return signedIn() && h is string && h != '' && exists(/databases/$(database)/documents/homes/$(h)/hosts/$(request.auth.uid));
+    }
     function isHost(b) {
-      return signedIn() && exists(/databases/$(database)/documents/boards/$(b)/hosts/$(request.auth.uid));
+      return signedIn() && (exists(/databases/$(database)/documents/boards/$(b)/hosts/$(request.auth.uid))
+        || homeHost(get(/databases/$(database)/documents/boards/$(b)).data.get('homeId', '')));
+    }
+    function okLength(d) {
+      return !('durationMin' in d) || (d.durationMin is number && d.durationMin >= 15 && d.durationMin <= 480);
     }
     function shortText(s, max) { return s is string && s.size() <= max; }
     function optText(d, k, max) { return !(k in d) || shortText(d[k], max); }
@@ -18,8 +26,12 @@ service cloud.firestore {
         && shortText(request.resource.data.about, 2000)
         && optText(request.resource.data, 'client', 100)
         && optText(request.resource.data, 'hosts', 100)
-        && request.resource.data.startsAt is number;
+        && request.resource.data.startsAt is number
+        && okLength(request.resource.data)
+        && (request.resource.data.get('homeId', '') == '' || homeHost(request.resource.data.homeId));
       allow update: if isHost(b)
+        && okLength(request.resource.data)
+        && (request.resource.data.get('homeId', '') == resource.data.get('homeId', '') || homeHost(request.resource.data.get('homeId', '')))
         && request.resource.data.createdBy == resource.data.createdBy
         && shortText(request.resource.data.title, 200)
         && shortText(request.resource.data.zoomUrl, 500)
@@ -131,6 +143,33 @@ service cloud.firestore {
           && request.resource.data.anon is bool
           && request.resource.data.at == request.time;
         allow update, delete: if false;
+      }
+    }
+
+    // The hosts' shared list of Q&As. Anyone can read its name; boards point to it with homeId.
+    match /homes/{h} {
+      allow read: if true;
+      allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid
+        && shortText(request.resource.data.name, 120);
+      allow update: if homeHost(h)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && shortText(request.resource.data.name, 120);
+      allow delete: if false;
+
+      // The host home key. Nobody can read it; rules compare against it.
+      match /private/{doc} {
+        allow read, update, delete: if false;
+        allow create: if signedIn() && doc == 'key'
+          && getAfter(/databases/$(database)/documents/homes/$(h)).data.createdBy == request.auth.uid
+          && shortText(request.resource.data.key, 100) && request.resource.data.key.size() >= 20;
+      }
+
+      // Each host's browser registers here by presenting the key from the host home link.
+      match /hosts/{uid} {
+        allow get: if signedIn() && uid == request.auth.uid;
+        allow list, update, delete: if false;
+        allow create: if signedIn() && uid == request.auth.uid
+          && request.resource.data.key == getAfter(/databases/$(database)/documents/homes/$(h)/private/key).data.key;
       }
     }
   }
