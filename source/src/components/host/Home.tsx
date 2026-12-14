@@ -185,7 +185,28 @@ function ScheduledList({ home, onSignedOut }: { home: HomeT; onSignedOut: () => 
           onChange={setClient}
         />
         {home.key ? (
-          <CopyButton size="sm" text={homeLink(home)} label="Copy host home link" copiedMessage="Host home link copied. Share it only with your co-host." />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              onClick={async () => {
+                try {
+                  const u = await signInWithGoogle();
+                  if (!isStaff(u)) {
+                    toast.error(`${u.email ?? "That account"} isn't a host here.`);
+                    await signOutHost();
+                    return;
+                  }
+                  location.replace(location.origin + location.pathname);
+                } catch (e) {
+                  const msg = (e as Error).message;
+                  if (!/popup-closed|cancelled-popup/.test(msg)) toast.error(`Couldn't sign in: ${msg}`);
+                }
+              }}
+            >
+              Sign in with Google
+            </Button>
+            <CopyButton size="sm" text={homeLink(home)} label="Copy host home link" copiedMessage="Host home link copied. Share it only with your co-host." />
+          </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
             <span>Signed in as {auth.currentUser?.email}</span>
