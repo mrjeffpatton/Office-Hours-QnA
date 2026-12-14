@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, count, doc, getAggregateFromServer, getDoc, sum, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 
 import { TEAM_HOME_ID } from "./config";
 import { currentUser, db, isStaff, remembered } from "./store";
@@ -155,4 +155,10 @@ export function timeRange(start: number, min: number) {
   const t = (ts: number, zone = false) =>
     new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", ...(zone ? { timeZoneName: "short" } : {}) }).format(ts);
   return `${t(start)} – ${t(end, true)}`;
+}
+
+/** How engaged people are with a Q&A: questions and topics posted, and upvotes across them. */
+export async function engagement(boardId: string): Promise<{ questions: number; votes: number }> {
+  const a = await getAggregateFromServer(collection(db, "boards", boardId, "questions"), { questions: count(), votes: sum("votes") });
+  return { questions: a.data().questions, votes: a.data().votes ?? 0 };
 }

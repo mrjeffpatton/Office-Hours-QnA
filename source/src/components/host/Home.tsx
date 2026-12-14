@@ -1,10 +1,11 @@
-import { CalendarClock, ExternalLink, Link2, Pencil, Plus } from "lucide-react";
+import { CalendarClock, ExternalLink, Link2, MessageCircleQuestion, Pencil, Plus, ThumbsUp } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import {
   addToHome,
   boardsHostedHere,
+  engagement,
   findHome,
   homeLink,
   lengthLabel,
@@ -272,6 +273,27 @@ function LinkRow({ label, hint, link }: { label: string; hint: string; link: str
   );
 }
 
+function Engagement({ id }: { id: string }) {
+  const [n, setN] = useState<{ questions: number; votes: number } | null>(null);
+  useEffect(() => {
+    engagement(id).then(setN).catch(() => setN(null));
+  }, [id]);
+  if (!n) return null;
+  const plural = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft" aria-label="Engagement">
+      <span className="inline-flex items-center gap-1.5">
+        <MessageCircleQuestion className="size-4 text-brand-dark" aria-hidden />
+        <strong className="font-semibold text-foreground">{plural(n.questions, "question", "questions")}</strong>
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <ThumbsUp className="size-4 text-brand-dark" aria-hidden />
+        <strong className="font-semibold text-foreground">{plural(n.votes, "upvote", "upvotes")}</strong>
+      </span>
+    </p>
+  );
+}
+
 function BoardRow({ b, onEdit }: { b: ListedBoard; onEdit: () => void }) {
   return (
     <li>
@@ -289,6 +311,7 @@ function BoardRow({ b, onEdit }: { b: ListedBoard; onEdit: () => void }) {
                 {formatDay(b.startsAt)} · {timeRange(b.startsAt, b.durationMin)} · <strong className="font-semibold">{lengthLabel(b.durationMin)}</strong>
               </p>
             )}
+            <Engagement id={b.id} />
           </div>
           <div className="flex flex-wrap gap-2">
             <a href={openLink(b.id)}>
