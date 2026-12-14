@@ -3,12 +3,17 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    // Jeff and Janice, signed in with Google, are hosts of every Q&A and every list.
+    function staff() {
+      return signedIn() && request.auth.token.email_verified == true
+        && request.auth.token.email in ['jeff@jpattonassociates.com', 'janice@jpattonassociates.com'];
+    }
     // Hosts who share a list of Q&As (a "home") are hosts of every board on it.
     function homeHost(h) {
-      return signedIn() && h is string && h != '' && exists(/databases/$(database)/documents/homes/$(h)/hosts/$(request.auth.uid));
+      return staff() || signedIn() && h is string && h != '' && exists(/databases/$(database)/documents/homes/$(h)/hosts/$(request.auth.uid));
     }
     function isHost(b) {
-      return signedIn() && (exists(/databases/$(database)/documents/boards/$(b)/hosts/$(request.auth.uid))
+      return staff() || signedIn() && (exists(/databases/$(database)/documents/boards/$(b)/hosts/$(request.auth.uid))
         || homeHost(get(/databases/$(database)/documents/boards/$(b)).data.get('homeId', '')));
     }
     function okLength(d) {

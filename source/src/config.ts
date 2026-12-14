@@ -9,3 +9,8 @@ export const firebaseConfig = {
   messagingSenderId: "883821164032",
   appId: "1:883821164032:web:458904b21597195eb88ae5"
 };
+
+// Hosts sign in with Google. These accounts are hosts of every Q&A (the database rules check the same list).
+export const HOST_EMAILS = ["jeff@jpattonassociates.com", "janice@jpattonassociates.com"];
+// The hosts' shared list of Q&As that signed-in hosts see.
+export const TEAM_HOME_ID = "5KEB3v4iYGe02OuOBiNQ";

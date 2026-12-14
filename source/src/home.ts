@@ -1,7 +1,7 @@
-import { signInAnonymously } from "firebase/auth";
 import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 
-import { auth, db, remembered } from "./store";
+import { TEAM_HOME_ID } from "./config";
+import { currentUser, db, isStaff, remembered } from "./store";
 import { DEFAULT_DURATION, type Board, type Phase } from "./types";
 
 /** The hosts' shared list of Q&As. Anyone with the host home link (id + key) can see and manage every Q&A on it. */
@@ -28,9 +28,7 @@ export const homeLink = (h: Home) => `${base()}?home=${h.id}#key=${h.key}`;
 
 const randomKey = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-async function me() {
-  return auth.currentUser ?? (await signInAnonymously(auth)).user;
-}
+const me = currentUser;
 
 function savedHome(): Home | null {
   try {
@@ -44,6 +42,11 @@ function savedHome(): Home | null {
 /** Finds this browser's host home: from a host home link (joining it), or from last time. */
 export async function findHome(): Promise<Home | null> {
   const user = await me();
+  // Hosts signed in with Google always get the team's list; no key needed.
+  if (isStaff(user)) {
+    if (new URLSearchParams(location.search).get("home")) history.replaceState(null, "", base());
+    return { id: TEAM_HOME_ID, key: "" };
+  }
   const id = new URLSearchParams(location.search).get("home");
   const key = new URLSearchParams(location.hash.slice(1)).get("key");
   if (id && key) {

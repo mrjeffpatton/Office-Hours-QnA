@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, onAuthStateChanged, signInAnonymously, type User } from "firebase/auth";
+import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut, type User } from "firebase/auth";
 import {
   addDoc,
   collection,
@@ -19,7 +19,7 @@ import {
 } from "firebase/firestore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { firebaseConfig } from "./config";
+import { HOST_EMAILS, firebaseConfig } from "./config";
 import { DEFAULT_DURATION } from "./types";
 import type { Addition, Board, Drawing, EventType, FollowUp, Kind, Phase, Question, UsageEvent } from "./types";
 
@@ -27,6 +27,28 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 export { auth, db };
+
+/** Jeff and Janice, signed in with Google: hosts of every Q&A. */
+export const isStaff = (u: User | null | undefined) =>
+  !!u && !u.isAnonymous && u.emailVerified && HOST_EMAILS.includes((u.email ?? "").toLowerCase());
+
+/** The signed-in user, after Firebase has restored any saved sign-in; anonymous if there is none. */
+export async function currentUser(): Promise<User> {
+  await auth.authStateReady();
+  return auth.currentUser ?? (await signInAnonymously(auth)).user;
+}
+
+export async function signInWithGoogle(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account", hd: "jpattonassociates.com" });
+  const { user } = await signInWithPopup(auth, provider);
+  return user;
+}
+
+export async function signOutHost() {
+  await signOut(auth);
+  await signInAnonymously(auth);
+}
 
 const params = new URLSearchParams(location.search);
 export const boardId = params.get("b");
@@ -110,8 +132,11 @@ function useOfficeHours() {
   isHostRef.current = isHost;
 
   useEffect(() => {
-    const off = onAuthStateChanged(auth, (u) => u && setUser(u));
-    signInAnonymously(auth).catch((e: Error) => setAuthError(e.message));
+    // Keep a saved Google sign-in; otherwise sign in anonymously.
+    const off = onAuthStateChanged(auth, (u) => {
+      if (u) setUser(u);
+      else signInAnonymously(auth).catch((e: Error) => setAuthError(e.message));
+    });
     return off;
   }, []);
 
@@ -122,6 +147,10 @@ function useOfficeHours() {
     const ref = doc(db, "boards", boardId, "hosts", user.uid);
     (async () => {
       try {
+        if (isStaff(user)) {
+          setIsHost(true);
+          return;
+        }
         const snap = await getDoc(ref);
         if (snap.exists()) {
           setIsHost(true);
@@ -408,7 +437,7 @@ export async function createBoard(input: {
   durationMin: number;
   homeId?: string;
 }): Promise<{ id: string; key: string }> {
-  const user = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  const user = await currentUser();
   const id = doc(collection(db, "boards")).id;
   const key = randomKey();
   const batch = writeBatch(db);

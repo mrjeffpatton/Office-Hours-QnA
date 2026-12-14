@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import {
   addToHome,
   boardsHostedHere,
-  createHome,
   findHome,
   homeLink,
   lengthLabel,
@@ -16,7 +15,7 @@ import {
   type Home as HomeT,
   type ListedBoard,
 } from "@/home";
-import { attendeeLink, hostLink, remembered } from "@/store";
+import { attendeeLink, auth, hostLink, isStaff, remembered, signInWithGoogle, signOutHost } from "@/store";
 import { CLIENTS } from "@/types";
 
 import { Button } from "../button";
@@ -43,64 +42,49 @@ export function HomePage() {
   }, []);
 
   if (home === undefined) return <Page><p className="text-ink-soft">Loading…</p></Page>;
-  if (!home) return <SetUpHome error={error} onReady={setHome} />;
-  return <ScheduledList home={home} />;
+  if (!home) return <SignIn error={error} onReady={setHome} />;
+  return <ScheduledList home={home} onSignedOut={() => setHome(null)} />;
 }
 
-function SetUpHome({ error, onReady }: { error: string; onReady: (h: HomeT) => void }) {
+function SignIn({ error, onReady }: { error: string; onReady: (h: HomeT) => void }) {
   const [busy, setBusy] = useState(false);
-  const [blocked, setBlocked] = useState(false);
-  const [solo, setSolo] = useState<null | "form" | { id: string; key: string; title: string }>(null);
-  // Until the database allows the shared list, hosts can still schedule a single Q&A the old way.
-  if (solo === "form")
-    return (
-      <Page>
-        <header className="mb-6 space-y-2">
-          <Eyebrow>Hosts · Schedule a Q&amp;A</Eyebrow>
-          <h1 className="text-3xl leading-tight sm:text-4xl">Schedule an office hours Q&amp;A</h1>
-        </header>
-        <Card>
-          <ScheduleForm home={null} onCreated={(c) => (location.href = hostLink(c.id, c.key))} onSaved={() => setSolo(null)} onCancel={() => setSolo(null)} />
-        </Card>
-      </Page>
-    );
+  const [problem, setProblem] = useState(error);
   return (
     <Page>
       <header className="mb-6 space-y-2">
-        <Eyebrow>Hosts · Get started</Eyebrow>
-        <h1 className="text-3xl leading-tight sm:text-4xl">One list for all your office hours</h1>
+        <Eyebrow>Hosts</Eyebrow>
+        <h1 className="text-3xl leading-tight sm:text-4xl">Sign in to see your office hours</h1>
         <p className="text-base text-ink-soft">
-          See every scheduled Q&amp;A across your clients, schedule new ones and edit them. You'll get a private host home link to share with your co-host, so you both see the
-          same list on any device.
+          Hosts sign in with their jpattonassociates.com Google account to see every scheduled Q&amp;A, schedule new ones and edit them, on any device. Attendees don't need to
+          sign in: they use the link for their session.
         </p>
       </header>
       <Card className="space-y-4">
-        {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+        {problem && <p className="text-sm font-medium text-destructive">{problem}</p>}
         <Button
           disabled={busy}
           onClick={async () => {
             setBusy(true);
+            setProblem("");
             try {
-              onReady(await createHome("Jeff Patton & Associates office hours"));
+              const u = await signInWithGoogle();
+              if (!isStaff(u)) {
+                setProblem(`${u.email ?? "That account"} isn't a host here. Sign in with your jpattonassociates.com account.`);
+                await signOutHost();
+                setBusy(false);
+                return;
+              }
+              const h = await findHome();
+              if (h) onReady(h);
             } catch (e) {
-              const denied = /permission/i.test((e as Error).message);
-              if (denied) setBlocked(true);
-              else toast.error(`Couldn't set it up: ${(e as Error).message}`);
+              const msg = (e as Error).message;
+              if (!/popup-closed|cancelled-popup/.test(msg)) setProblem(`Couldn't sign in: ${msg}`);
               setBusy(false);
             }
           }}
         >
-          {busy ? "Setting up…" : "Set up our list"}
+          {busy ? "Signing in…" : "Sign in with Google"}
         </Button>
-        <p className="text-sm text-muted-foreground">Already have one? Open your host home link on this device instead.</p>
-        {blocked && (
-          <div className="space-y-2 rounded-lg bg-sense p-3">
-            <p className="text-sm">The shared list isn't switched on in the database yet. You can still schedule a single Q&amp;A now.</p>
-            <Button variant="outline" size="sm" onClick={() => setSolo("form")}>
-              Schedule one without the list
-            </Button>
-          </div>
-        )}
       </Card>
     </Page>
   );
@@ -113,7 +97,7 @@ function openLink(id: string) {
   return key ? hostLink(id, key) : `${attendeeLink(id)}`;
 }
 
-function ScheduledList({ home }: { home: HomeT }) {
+function ScheduledList({ home, onSignedOut }: { home: HomeT; onSignedOut: () => void }) {
   const [boards, setBoards] = useState<ListedBoard[] | null>(null);
   const [mode, setMode] = useState<Mode>({ kind: "list" });
   const [client, setClient] = useState("all");
@@ -200,7 +184,23 @@ function ScheduledList({ home }: { home: HomeT }) {
           value={client}
           onChange={setClient}
         />
-        <CopyButton size="sm" text={homeLink(home)} label="Copy host home link" copiedMessage="Host home link copied. Share it only with your co-host." />
+        {home.key ? (
+          <CopyButton size="sm" text={homeLink(home)} label="Copy host home link" copiedMessage="Host home link copied. Share it only with your co-host." />
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+            <span>Signed in as {auth.currentUser?.email}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                await signOutHost();
+                onSignedOut();
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        )}
       </div>
 
       {boards === null ? (
