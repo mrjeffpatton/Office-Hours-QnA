@@ -22,6 +22,8 @@ export interface Board {
   liveAt: number;
   /** When the phase was last changed by a host (0 if unknown). */
   phaseAt: number;
+  /** The readable link name, like erie-dec15-amber-otter-lake ("" until a host opens the board). */
+  slug: string;
 }
 
 /** A board left in Live this long after its end time shows as After to everyone. */

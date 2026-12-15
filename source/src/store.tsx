@@ -22,6 +22,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { HOST_EMAILS, firebaseConfig } from "./config";
 import { effectivePhase } from "./logic";
 import { DEFAULT_DURATION } from "./types";
+import { WORDS } from "./words";
 import type { Addition, Board, Drawing, EventType, FollowUp, Kind, Phase, Question, Share, ShareKind, UsageEvent } from "./types";
 
 const app = initializeApp(firebaseConfig);
@@ -52,12 +53,53 @@ export async function signOutHost() {
 }
 
 const params = new URLSearchParams(location.search);
-export const boardId = params.get("b");
+/** The board this page shows: from ?b=<id>, or looked up from a readable ?q=<link name> by resolveBoardId(). */
+export let boardId = params.get("b");
+/** A readable link name in the address (?q=…), if any. */
+export const linkName = params.get("q");
 const hostKeyFromLink = new URLSearchParams(location.hash.slice(1)).get("host");
 
 const baseUrl = () => location.origin + location.pathname;
-export const attendeeLink = (id: string) => `${baseUrl()}?b=${id}`;
-export const hostLink = (id: string, key: string) => `${baseUrl()}?b=${id}#host=${key}`;
+export const attendeeLink = (id: string, slug?: string) => (slug ? `${baseUrl()}?q=${slug}` : `${baseUrl()}?b=${id}`);
+export const hostLink = (id: string, key: string, slug?: string) => `${attendeeLink(id, slug)}#host=${key}`;
+
+/** Look up the board behind a readable link. Links can be opened one at a time but never listed. */
+export async function resolveBoardId(): Promise<void> {
+  if (boardId || !linkName) return;
+  try {
+    const s = await getDoc(doc(db, "links", linkName.toLowerCase()));
+    if (s.exists()) boardId = String(s.data().boardId ?? "") || null;
+  } catch {
+    /* not found */
+  }
+}
+
+/** A readable, hard-to-guess link name: client, date, and three random words, like erie-dec15-amber-otter-lake. */
+export function makeSlug(client: string, startsAt: number): string {
+  const who = client.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 16) || "qa";
+  const when = startsAt
+    ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(startsAt).toLowerCase().replace(/[^a-z0-9]/g, "")
+    : "";
+  const pick = () => WORDS[crypto.getRandomValues(new Uint32Array(1))[0] % WORDS.length];
+  return [who, when, pick(), pick(), pick()].filter(Boolean).join("-");
+}
+
+/** Give a board its readable link, if it doesn't have one yet. Only hosts can. */
+export async function ensureSlug(id: string, client: string, startsAt: number): Promise<string> {
+  const current = String((await getDoc(doc(db, "boards", id))).data()?.slug ?? "");
+  if (current) return current;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const slug = makeSlug(client, startsAt);
+    try {
+      await setDoc(doc(db, "links", slug), { boardId: id, createdAt: serverTimestamp() });
+      await updateDoc(doc(db, "boards", id), { slug });
+      return slug;
+    } catch {
+      /* taken or not allowed; try another */
+    }
+  }
+  return "";
+}
 
 const store = {
   get(k: string) {
@@ -109,6 +151,7 @@ function toBoard(d: Record<string, unknown>): Board {
     homeId: String(d.homeId ?? ""),
     liveAt: Number(d.liveAt) > 0 ? Number(d.liveAt) : 0,
     phaseAt: Number(d.phaseAt) > 0 ? Number(d.phaseAt) : 0,
+    slug: String(d.slug ?? ""),
   };
 }
 
@@ -477,6 +520,20 @@ function useOfficeHours() {
   }, [user, myVotes, pendingVotes, rawQuestions, additions, drawings, log]);
 
   const hostKey = boardId ? hostKeyFromLink || store.get(`ohqa-host-${boardId}`) || "" : "";
+  const slug = board?.slug ?? "";
+
+  // Old ?b= links keep working, and show the readable address once the board has one.
+  useEffect(() => {
+    if (slug && params.get("b")) history.replaceState(null, "", `${baseUrl()}?q=${slug}${location.hash}`);
+  }, [slug]);
+
+  // Hosts give older boards a readable link the first time they open them.
+  const slugAsked = useRef(false);
+  useEffect(() => {
+    if (!isHost || !board || board.slug || !boardId || slugAsked.current) return;
+    slugAsked.current = true;
+    void ensureSlug(boardId, board.client, board.startsAt);
+  }, [isHost, board]);
 
   return {
     ready: Boolean(user),
@@ -495,8 +552,8 @@ function useOfficeHours() {
     hostChecked,
     justAnswered,
     fresh,
-    attendeeLink: boardId ? attendeeLink(boardId) : "",
-    hostLink: boardId && hostKey ? hostLink(boardId, hostKey) : "",
+    attendeeLink: boardId ? attendeeLink(boardId, slug) : "",
+    hostLink: boardId && hostKey ? hostLink(boardId, hostKey, slug) : "",
     log,
     actions,
   };
@@ -511,7 +568,7 @@ export async function createBoard(input: {
   startsAt: number;
   durationMin: number;
   homeId?: string;
-}): Promise<{ id: string; key: string }> {
+}): Promise<{ id: string; key: string; slug: string }> {
   const user = await currentUser();
   const id = doc(collection(db, "boards")).id;
   const key = randomKey();
@@ -528,7 +585,8 @@ export async function createBoard(input: {
   batch.set(doc(db, "boards", id, "hosts", user.uid), { key });
   await batch.commit();
   store.set(`ohqa-host-${id}`, key);
-  return { id, key };
+  const slug = await ensureSlug(id, input.client, input.startsAt).catch(() => "");
+  return { id, key, slug };
 }
 
 type Store = ReturnType<typeof useOfficeHours>;

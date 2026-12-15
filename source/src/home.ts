@@ -20,6 +20,7 @@ export interface ListedBoard {
   startsAt: number;
   durationMin: number;
   phase: Phase;
+  slug: string;
 }
 
 const HOME_KEY = "ohqa-home";
@@ -90,6 +91,7 @@ export function toListed(id: string, d: Record<string, unknown>): ListedBoard {
     startsAt: Number(d.startsAt ?? 0),
     durationMin: Number(d.durationMin) > 0 ? Number(d.durationMin) : DEFAULT_DURATION,
     phase: (["before", "live", "after"].includes(String(d.phase)) ? d.phase : "before") as Phase,
+    slug: String(d.slug ?? ""),
   };
 }
 

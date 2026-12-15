@@ -31,7 +31,7 @@ export function ScheduleForm({
 }: {
   home: Home | null;
   editing?: ListedBoard;
-  onCreated: (created: { id: string; key: string; title: string }) => void;
+  onCreated: (created: { id: string; key: string; slug: string; title: string }) => void;
   onSaved: () => void;
   onCancel: () => void;
 }) {

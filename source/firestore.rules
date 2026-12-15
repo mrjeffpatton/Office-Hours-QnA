@@ -23,7 +23,9 @@ service cloud.firestore {
     function optText(d, k, max) { return !(k in d) || shortText(d[k], max); }
 
     match /boards/{b} {
-      allow read: if true;
+      // Anyone with a board's link can open it, but nobody can list boards except their hosts.
+      allow get: if true;
+      allow list: if staff() || homeHost(resource.data.get('homeId', ''));
       allow create: if signedIn()
         && request.resource.data.createdBy == request.auth.uid
         && shortText(request.resource.data.title, 200) && request.resource.data.title.size() > 0
@@ -42,6 +44,7 @@ service cloud.firestore {
         && shortText(request.resource.data.zoomUrl, 500)
         && shortText(request.resource.data.about, 2000)
         && optText(request.resource.data, 'recordingUrl', 500)
+        && optText(request.resource.data, 'slug', 80)
         && (!('phase' in request.resource.data) || request.resource.data.phase in ['before', 'live', 'after']);
       allow delete: if false;
 
@@ -176,9 +179,22 @@ service cloud.firestore {
       }
     }
 
-    // The hosts' shared list of Q&As. Anyone can read its name; boards point to it with homeId.
+    // Readable attendee links (?q=erie-dec15-amber-otter-lake). Open one by its exact name; never listed.
+    match /links/{slug} {
+      allow get: if true;
+      allow list, update, delete: if false;
+      allow create: if signedIn()
+        && slug.size() <= 80 && slug.matches('[a-z0-9]+(-[a-z0-9]+){2,8}')
+        && request.resource.data.keys().hasOnly(['boardId', 'createdAt'])
+        && shortText(request.resource.data.boardId, 100)
+        && isHost(request.resource.data.boardId)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    // The hosts' shared list of Q&As. Anyone can read one by its id; boards point to it with homeId. Never listed.
     match /homes/{h} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if false;
       allow create: if signedIn() && request.resource.data.createdBy == request.auth.uid
         && shortText(request.resource.data.name, 120);
       allow update: if homeHost(h)

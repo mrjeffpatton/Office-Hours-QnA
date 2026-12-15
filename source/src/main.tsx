@@ -12,7 +12,7 @@ import { SeedQuestions } from "./components/host/SeedQuestions";
 import { WrapUp } from "./components/host/WrapUp";
 import { HostBar } from "./components/HostBar";
 import { ResultsView } from "./components/ResultsView";
-import { boardId, OfficeHoursProvider, useStore } from "./store";
+import { boardId, linkName, OfficeHoursProvider, resolveBoardId, useStore } from "./store";
 import { useView, ViewProvider } from "./view";
 
 const LOGO = "https://jpattonassociates.com/wp-content/uploads/2021/06/cropped-cropped-JPA-Logo.png";
@@ -66,7 +66,9 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+const root = createRoot(document.getElementById("root")!);
+void resolveBoardId().then(() =>
+  root.render(
   <StrictMode>
     {boardId ? (
       <OfficeHoursProvider>
@@ -74,6 +76,11 @@ createRoot(document.getElementById("root")!).render(
           <App />
         </ViewProvider>
       </OfficeHoursProvider>
+    ) : linkName ? (
+      <div className="min-h-screen bg-background">
+        <Header />
+        <Message title="Board not found" body="Check the link, or ask your host for a new one." />
+      </div>
     ) : (
       <div className="min-h-screen bg-background">
         <Header />
@@ -82,4 +89,5 @@ createRoot(document.getElementById("root")!).render(
     )}
     <Toaster position="bottom-center" richColors />
   </StrictMode>,
+  ),
 );

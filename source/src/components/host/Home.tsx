@@ -24,7 +24,7 @@ import { Input } from "../fields";
 import { Card, CopyButton, Eyebrow, Segmented, Tag, formatDay } from "../ui";
 import { ScheduleForm } from "./CreateBoard";
 
-type Mode = { kind: "list" } | { kind: "new" } | { kind: "edit"; board: ListedBoard } | { kind: "created"; id: string; key: string; title: string };
+type Mode = { kind: "list" } | { kind: "new" } | { kind: "edit"; board: ListedBoard } | { kind: "created"; id: string; key: string; slug: string; title: string };
 
 function Page({ children }: { children: React.ReactNode }) {
   return <main className="mx-auto max-w-3xl px-4 py-10">{children}</main>;
@@ -93,9 +93,9 @@ function SignIn({ error, onReady }: { error: string; onReady: (h: HomeT) => void
 
 const isOver = (b: ListedBoard) => b.phase === "after" || (b.startsAt > 0 && b.startsAt + b.durationMin * 60000 < Date.now() && b.phase !== "live");
 
-function openLink(id: string) {
+function openLink(id: string, slug: string) {
   const key = remembered.get(`ohqa-host-${id}`);
-  return key ? hostLink(id, key) : `${attendeeLink(id)}`;
+  return key ? hostLink(id, key, slug) : `${attendeeLink(id, slug)}`;
 }
 
 function ScheduledList({ home, onSignedOut }: { home: HomeT; onSignedOut: () => void }) {
@@ -150,10 +150,10 @@ function ScheduledList({ home, onSignedOut }: { home: HomeT; onSignedOut: () => 
           <p className="text-base text-ink-soft">It's on your list. Here are its two links.</p>
         </header>
         <Card className="space-y-5">
-          <LinkRow label="Attendee link" hint="Put this in the Zoom invite and send it to the client's organizer." link={attendeeLink(mode.id)} />
-          <LinkRow label="Host link (private)" hint="Only for you and your co-host." link={hostLink(mode.id, mode.key)} />
+          <LinkRow label="Attendee link" hint="Put this in the Zoom invite and send it to the client's organizer." link={attendeeLink(mode.id, mode.slug)} />
+          <LinkRow label="Host link (private)" hint="Only for you and your co-host." link={hostLink(mode.id, mode.key, mode.slug)} />
           <div className="flex flex-wrap gap-2">
-            <a href={hostLink(mode.id, mode.key)}>
+            <a href={hostLink(mode.id, mode.key, mode.slug)}>
               <Button tabIndex={-1}>Open the board to seed it</Button>
             </a>
             <Button variant="outline" onClick={() => setMode({ kind: "list" })}>
@@ -314,7 +314,7 @@ function BoardRow({ b, onEdit }: { b: ListedBoard; onEdit: () => void }) {
             <Engagement id={b.id} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <a href={openLink(b.id)}>
+            <a href={openLink(b.id, b.slug)}>
               <Button size="sm" tabIndex={-1}>
                 <ExternalLink aria-hidden />
                 Open
@@ -324,7 +324,7 @@ function BoardRow({ b, onEdit }: { b: ListedBoard; onEdit: () => void }) {
               <Pencil aria-hidden />
               Edit
             </Button>
-            <CopyButton size="sm" text={attendeeLink(b.id)} label="Attendee link" copiedMessage="Attendee link copied." />
+            <CopyButton size="sm" text={attendeeLink(b.id, b.slug)} label="Attendee link" copiedMessage="Attendee link copied." />
           </div>
         </div>
       </Card>
