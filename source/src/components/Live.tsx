@@ -35,7 +35,8 @@ export function useLiveCounts(now: number) {
   const newQuestions = store.questions.filter((q) => !q.seeded && during(q.createdAt)).length;
   const additions = store.shares.filter((s) => during(s.createdAt)).length + store.questions.reduce((n, q) => n + q.additions.filter((a) => during(a.createdAt)).length, 0);
   // Votes are only countable from usage events, which only hosts can read.
-  const liveVotes = store.isHost
+  const { isHost } = useView();
+  const liveVotes = isHost
     ? store.events.filter((e) => e.phase === "live" && e.type === "vote").length - store.events.filter((e) => e.phase === "live" && e.type === "unvote").length
     : null;
   return { start, runMs: start ? now - start : 0, leftMs: b ? endsAt(b) - now : 0, answered, total: store.questions.length, newQuestions, additions, liveVotes };
@@ -85,7 +86,7 @@ function Stat({ label, value, note, soft }: { label: string; value: ReactNode; n
   return (
     <div className={cn("min-w-0 px-3 py-1.5", soft && "text-muted-foreground")}>
       <dd className={cn("font-display text-lg font-extrabold leading-tight tabular-nums", soft && "text-sm font-semibold")}>{value}</dd>
-      <dt className="truncate text-[0.7rem] font-medium uppercase tracking-[0.08em] text-muted-foreground" title={note ?? label}>
+      <dt className="text-[0.7rem] font-medium uppercase leading-tight tracking-[0.08em] text-muted-foreground" title={note ?? label}>
         {label}
       </dt>
     </div>
@@ -94,12 +95,15 @@ function Stat({ label, value, note, soft }: { label: string; value: ReactNode; n
 
 function Scoreboard({ counts: c }: { counts: ReturnType<typeof useLiveCounts> }) {
   return (
-    <dl aria-label="Session scoreboard" className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-card sm:grid-cols-6">
+    <dl
+      aria-label="Session scoreboard"
+      className={cn("grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-card", c.liveVotes === null ? "sm:grid-cols-5" : "sm:grid-cols-6")}
+    >
       <Stat label="Run time" value={clock(c.runMs)} />
       <Stat label="Answered" value={`${c.answered} of ${c.total}`} />
       <Stat label="New questions" value={c.newQuestions} note="Posted since we went live" />
       <Stat label="Added live" value={c.additions} note="Comments, links, pictures and details posted during the discussion" />
-      <Stat label="Votes" value={c.liveVotes ?? "—"} note="Votes cast during the session" />
+      {c.liveVotes !== null && <Stat label="Votes" value={c.liveVotes} note="Votes cast during the session" />}
       <Stat label={c.leftMs >= 0 ? "Left (soft)" : "Past the end"} value={softTimeLeft(c.leftMs)} soft note="Sessions often run long, so this is a soft end" />
     </dl>
   );
