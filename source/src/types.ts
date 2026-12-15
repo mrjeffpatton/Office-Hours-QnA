@@ -18,7 +18,14 @@ export interface Board {
   durationMin: number;
   /** The hosts' shared list of Q&As this board belongs to ("" if none). */
   homeId: string;
+  /** When the hosts first switched the board to Live (0 if never, or before this was recorded). */
+  liveAt: number;
+  /** When the phase was last changed by a host (0 if unknown). */
+  phaseAt: number;
 }
+
+/** A board left in Live this long after its end time shows as After to everyone. */
+export const AUTO_AFTER_GRACE_MIN = 60;
 
 export const DEFAULT_DURATION = 90;
 export const CLIENTS = ["MedAbility", "Erie Insurance"] as const;
@@ -49,7 +56,26 @@ export interface Question {
   mergedInto: string | null;
   seeded: boolean;
   createdAt: number;
+  /** When the hosts first put it up as "now discussing" (null if never). */
+  discussedAt: number | null;
   additions: Addition[];
+}
+
+export type ShareKind = "comment" | "link" | "image";
+
+/** Something posted to a question while it's being discussed: a comment, a link, or a screenshot or photo. */
+export interface Share {
+  id: string;
+  qid: string;
+  kind: ShareKind;
+  text: string;
+  url: string;
+  dataUrl: string;
+  /** null means anonymous */
+  author: string | null;
+  authorUid: string;
+  byHost: boolean;
+  createdAt: number;
 }
 
 export interface Drawing {
@@ -68,6 +94,7 @@ export const EVENT_TYPES = [
   "join_zoom",
   "open_recording",
   "add_calendar",
+  "share",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 

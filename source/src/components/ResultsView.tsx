@@ -6,6 +6,7 @@ import type { FollowUp } from "@/types";
 import { useView } from "@/view";
 
 import { Button } from "./button";
+import { ShareList } from "./Live";
 import { Byline } from "./QuestionCard";
 import { Card, CopyButton, DrawingCard, Eyebrow, formatDay, safeHttps, Tag } from "./ui";
 
@@ -140,6 +141,12 @@ export function ResultsView() {
                       {q.answer || "Written notes for this one are on their way."}
                     </p>
                   </div>
+                  {store.shares.some((x) => x.qid === q.id) && (
+                    <div className="mt-4">
+                      <p className="eyebrow">From the discussion</p>
+                      <ShareList qid={q.id} className="mt-2" />
+                    </div>
+                  )}
                   {drawings.length > 0 && (
                     <div className="mt-4 grid gap-3 sm:grid-cols-2">
                       {drawings.map((drawing) => (

@@ -20,8 +20,9 @@ import {
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { HOST_EMAILS, firebaseConfig } from "./config";
+import { effectivePhase } from "./logic";
 import { DEFAULT_DURATION } from "./types";
-import type { Addition, Board, Drawing, EventType, FollowUp, Kind, Phase, Question, UsageEvent } from "./types";
+import type { Addition, Board, Drawing, EventType, FollowUp, Kind, Phase, Question, Share, ShareKind, UsageEvent } from "./types";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -106,7 +107,17 @@ function toBoard(d: Record<string, unknown>): Board {
     createdBy: String(d.createdBy ?? ""),
     durationMin: Number(d.durationMin) > 0 ? Number(d.durationMin) : DEFAULT_DURATION,
     homeId: String(d.homeId ?? ""),
+    liveAt: Number(d.liveAt) > 0 ? Number(d.liveAt) : 0,
+    phaseAt: Number(d.phaseAt) > 0 ? Number(d.phaseAt) : 0,
   };
+}
+
+export interface NewShare {
+  kind: ShareKind;
+  text: string;
+  url: string;
+  dataUrl: string;
+  author: string | null;
 }
 
 function useOfficeHours() {
@@ -117,6 +128,7 @@ function useOfficeHours() {
   const [rawQuestions, setRawQuestions] = useState<Omit<Question, "additions">[]>([]);
   const [additions, setAdditions] = useState<Addition[]>([]);
   const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [shares, setShares] = useState<Share[]>([]);
   const [myVotes, setMyVotes] = useState<Set<string>>(new Set());
   const [events, setEvents] = useState<UsageEvent[]>([]);
   const [isHost, setIsHost] = useState(false);
@@ -130,6 +142,8 @@ function useOfficeHours() {
   boardRef.current = board;
   const isHostRef = useRef(false);
   isHostRef.current = isHost;
+  const effectivePhaseRef = useRef<Phase>("before");
+  effectivePhaseRef.current = board ? effectivePhase(board, Date.now()) : "before";
 
   useEffect(() => {
     // Keep a saved Google sign-in; otherwise sign in anonymously.
@@ -199,6 +213,7 @@ function useOfficeHours() {
             mergedInto: (x.mergedInto as string) || null,
             seeded: Boolean(x.seeded),
             createdAt: ms(x.createdAt),
+            discussedAt: x.discussedAt ? Number(x.discussedAt) : null,
           };
         });
         // Mark what changed since the first load: new posts slide in; answered ones linger briefly.
@@ -242,6 +257,28 @@ function useOfficeHours() {
           }),
         ),
       ),
+      onSnapshot(collection(db, "boards", boardId, "shares"), (s) =>
+        setShares(
+          s.docs
+            .map((d) => {
+              const x = d.data();
+              const kind = (["comment", "link", "image"].includes(x.kind) ? x.kind : "comment") as ShareKind;
+              return {
+                id: d.id,
+                qid: String(x.qid ?? ""),
+                kind,
+                text: String(x.text ?? ""),
+                url: String(x.url ?? ""),
+                dataUrl: String(x.dataUrl ?? ""),
+                author: x.anon ? null : String(x.name || "Someone"),
+                authorUid: String(x.authorUid ?? ""),
+                byHost: Boolean(x.byHost),
+                createdAt: ms(x.createdAt),
+              };
+            })
+            .sort((a, b) => a.createdAt - b.createdAt),
+        ),
+      ),
       onSnapshot(query(collection(db, "boards", boardId, "votes"), where("uid", "==", user.uid)), (s) =>
         setMyVotes(new Set(s.docs.map((d) => String(d.data().qid)))),
       ),
@@ -263,9 +300,9 @@ function useOfficeHours() {
   }, [isHost]);
 
   const log = useCallback(
-    (type: EventType, extra: { anon?: boolean } = {}) => {
+    (type: EventType, extra: { anon?: boolean; phase?: Phase } = {}) => {
       if (!user || !boardId || isHostRef.current) return;
-      const phase = boardRef.current?.phase ?? "before";
+      const phase = extra.phase ?? effectivePhaseRef.current;
       addDoc(collection(db, "boards", boardId, "events"), {
         type,
         uid: user.uid,
@@ -362,8 +399,45 @@ function useOfficeHours() {
         if (boardRef.current?.nowId === qid) await updateDoc(doc(db, "boards", b), { nowId: null });
       },
       reopen: (qid: string) => updateDoc(qref(qid), { answered: false, answeredAt: null }),
-      setNow: (qid: string | null) => updateDoc(doc(db, "boards", b), { nowId: qid }),
-      setPhase: (phase: Phase) => updateDoc(doc(db, "boards", b), { phase, ...(phase !== "live" ? { nowId: null } : {}) }),
+      /** Put a question up as "now discussing". With answerPrevious, the one it replaces is marked answered; returns its id so it can be undone. */
+      setNow: async (qid: string | null, opts: { answerPrevious?: boolean } = {}): Promise<string | null> => {
+        const prevId = boardRef.current?.nowId ?? null;
+        const prev = prevId ? rawQuestions.find((q) => q.id === prevId) : undefined;
+        const batch = writeBatch(db);
+        batch.update(doc(db, "boards", b), { nowId: qid });
+        const target = qid ? rawQuestions.find((q) => q.id === qid) : undefined;
+        if (target && !target.discussedAt) batch.update(qref(target.id), { discussedAt: Date.now() });
+        let answeredPrev: string | null = null;
+        if (opts.answerPrevious && prev && prev.id !== qid && !prev.answered) {
+          batch.update(qref(prev.id), { answered: true, answeredAt: Date.now() });
+          answeredPrev = prev.id;
+        }
+        await batch.commit();
+        return answeredPrev;
+      },
+      setPhase: (phase: Phase) => {
+        const now = Date.now();
+        const patch: Record<string, unknown> = { phase, phaseAt: now };
+        if (phase !== "live") patch.nowId = null;
+        if (phase === "live" && !boardRef.current?.liveAt) patch.liveAt = now;
+        return updateDoc(doc(db, "boards", b), patch);
+      },
+      share: async (qid: string, item: NewShare) => {
+        await addDoc(collection(db, "boards", b, "shares"), {
+          qid,
+          kind: item.kind,
+          text: item.text,
+          url: item.url,
+          dataUrl: item.dataUrl,
+          name: item.author ?? "",
+          anon: item.author === null,
+          authorUid: user.uid,
+          byHost: isHostRef.current,
+          createdAt: serverTimestamp(),
+        });
+        log("share", { anon: item.author === null });
+      },
+      deleteShare: (id: string) => deleteDoc(doc(db, "boards", b, "shares", id)),
       updateBoard: (patch: Partial<Pick<Board, "title" | "client" | "hosts" | "about" | "zoomUrl" | "startsAt" | "durationMin" | "recordingUrl">>) =>
         updateDoc(doc(db, "boards", b), patch),
       patchQuestion: (qid: string, patch: Partial<{ text: string; kind: Kind; answer: string; timestamp: string; followUp: FollowUp }>) =>
@@ -413,6 +487,7 @@ function useOfficeHours() {
     missing,
     questions,
     drawings,
+    shares,
     myVotes,
     pendingVotes,
     events,

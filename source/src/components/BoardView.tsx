@@ -1,4 +1,5 @@
-import { Mic, Sprout } from "lucide-react";
+import { Sprout } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { rankQuestions } from "@/logic";
 import { useStore } from "@/store";
@@ -6,43 +7,10 @@ import { useView } from "@/view";
 
 import { Button } from "./button";
 import { PostForm } from "./PostForm";
-import { Byline, QuestionCard } from "./QuestionCard";
+import { LiveHeading, NowPanel } from "./Live";
+import { QuestionCard } from "./QuestionCard";
 import { SessionHeader } from "./SessionHeader";
 import { Card, CopyButton, Eyebrow, Tag } from "./ui";
-
-function NowDiscussing() {
-  const { isHost, go } = useView();
-  const store = useStore();
-  const q = store.questions.find((item) => item.id === store.board?.nowId);
-  if (!q) return null;
-  const justAnswered = store.justAnswered.includes(q.id);
-
-  return (
-    <section aria-live="polite" aria-label="Now discussing" className="rounded-2xl border-2 border-primary bg-focus p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="eyebrow flex items-center gap-2">
-          <Mic className="size-4" aria-hidden />
-          {justAnswered ? "Answered just now" : "Now discussing"}
-        </p>
-        <p className="text-sm font-medium text-ink-soft">
-          {q.votes} votes{q.additions.length > 0 && ` · ${q.additions.length} added details`}
-        </p>
-      </div>
-      <p className="mt-2 font-display text-xl font-bold leading-snug sm:text-2xl">{q.text}</p>
-      <div className="mt-2">
-        <Byline q={q} viewerOwns={false} />
-      </div>
-      {isHost && !justAnswered && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button onClick={() => store.actions?.markAnswered(q.id)}>Mark answered</Button>
-          <Button variant="outline" onClick={() => go("present")}>
-            Open presenter view
-          </Button>
-        </div>
-      )}
-    </section>
-  );
-}
 
 function HostNote() {
   const { isHost, phase, go } = useView();
@@ -50,23 +18,23 @@ function HostNote() {
   if (!isHost || !store.board) return null;
   const invite = `${store.board.hosts} are holding a private office hours for us. Post or upvote the questions you want covered (anonymous is fine), no account needed:\n${store.attendeeLink}`;
   return (
-    <Card className="space-y-3">
-      <Eyebrow>Host</Eyebrow>
+    <Card className="space-y-3 p-4 sm:p-4">
+      <Eyebrow>For the hosts</Eyebrow>
       {phase === "before" && (
         <p className="text-base leading-relaxed text-ink-soft">
           Got questions by email? Seed them so the board isn't empty. Then send the attendee link to the client's organizer.
         </p>
       )}
-      <p className="break-all rounded-lg bg-muted px-3 py-2.5 text-sm text-ink-soft">{store.attendeeLink}</p>
-      <div className="flex flex-wrap gap-2">
+      <p className="break-all rounded-lg bg-muted px-3 py-2 text-xs text-ink-soft">{store.attendeeLink}</p>
+      <div className="flex flex-col gap-2 [&_button]:justify-start">
         {phase === "before" && (
           <Button variant="outline" onClick={() => go("seed")}>
             <Sprout aria-hidden />
             Seed questions
           </Button>
         )}
-        <CopyButton text={store.attendeeLink} label="Copy attendee link" copiedMessage="Attendee link copied" />
-        <CopyButton text={invite} label="Copy an invite for the organizer" copiedMessage="Invite copied" />
+        <CopyButton text={store.attendeeLink} label="Copy attendee link" copiedMessage="Attendee link copied" size="sm" />
+        <CopyButton text={invite} label="Copy an invite for the organizer" copiedMessage="Invite copied" size="sm" />
       </div>
     </Card>
   );
@@ -100,28 +68,66 @@ function EmptyState() {
   );
 }
 
+const Step = ({ title, children }: { title: string; children: ReactNode }) => (
+  <li>
+    <strong className="font-semibold text-foreground">{title}</strong> {children}
+  </li>
+);
+
+function HowItWorks() {
+  const { phase } = useView();
+  return (
+    <div className="space-y-3">
+      <Eyebrow>{phase === "live" ? "How the live Q&A works" : "How this works"}</Eyebrow>
+      {phase === "live" ? (
+        <ol className="space-y-2.5 text-sm leading-relaxed text-ink-soft">
+          <Step title="Follow along.">The question we're discussing is at the top, with everything people add to it.</Step>
+          <Step title="Join the discussion.">Comment, post a link, or paste a screenshot or photo right under it while we talk.</Step>
+          <Step title="Ask or add.">Post a new question, or add a detail to one in the list below.</Step>
+          <Step title="Vote for what's next.">We take the most-voted question next.</Step>
+          <Step title="Come back afterward.">Answers, pictures, links and the recording stay with each question.</Step>
+        </ol>
+      ) : (
+        <ol className="space-y-3 text-sm leading-relaxed text-ink-soft">
+          <Step title="Post or upvote.">One vote per person; tap again to take it back.</Step>
+          <Step title="Add to someone's question.">Details and variations sit underneath; the original isn't changed.</Step>
+          <Step title="We start at the top.">The hosts work down the list live, most votes first.</Step>
+          <Step title="During the session,">comment, post links, screenshots or photos on the question we're discussing.</Step>
+          <Step title="Come back afterward.">Answers, drawings and the recording are linked to each question.</Step>
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function BoardView() {
   const { phase } = useView();
   const store = useStore();
 
   const lingering = (id: string) => store.justAnswered.includes(id);
-  const open = store.questions.filter((q) => !q.answered || lingering(q.id));
+  const nowId = phase === "live" ? store.board?.nowId : null;
+  const open = store.questions.filter((q) => (!q.answered || lingering(q.id)) && q.id !== nowId);
   const fresh = open.filter((q) => store.fresh.includes(q.id)).sort((a, b) => b.createdAt - a.createdAt);
   const ranked = rankQuestions(open.filter((q) => !store.fresh.includes(q.id)));
   const answered = store.questions.filter((q) => q.answered && !lingering(q.id)).sort((a, b) => (b.answeredAt ?? 0) - (a.answeredAt ?? 0));
 
   return (
-    <main className="mx-auto max-w-6xl gap-10 px-4 py-8 sm:py-10 lg:grid lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="min-w-0 space-y-6">
-        <SessionHeader />
-        {phase === "live" && <NowDiscussing />}
-        <HostNote />
+    <main className={phase === "live" ? "mx-auto max-w-6xl gap-8 px-4 py-4 sm:py-5 lg:grid lg:grid-cols-[minmax(0,1fr)_280px]" : "mx-auto max-w-6xl gap-10 px-4 py-8 sm:py-10 lg:grid lg:grid-cols-[minmax(0,1fr)_300px]"}>
+      <div className={phase === "live" ? "min-w-0 space-y-4" : "min-w-0 space-y-6"}>
+        {phase === "live" ? (
+          <>
+            <LiveHeading />
+            <NowPanel />
+          </>
+        ) : (
+          <SessionHeader />
+        )}
         <PostForm startOpen={phase === "before"} />
 
         <section aria-labelledby="questions-heading" className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="questions-heading" className="text-2xl">
-              Questions and topics
+            <h2 id="questions-heading" className={phase === "live" ? "text-xl" : "text-2xl"}>
+              {phase === "live" ? "Up next: vote, add, or ask" : "Questions and topics"}
             </h2>
             <p className="text-sm text-muted-foreground">{open.length} open · most votes first</p>
           </div>
@@ -155,26 +161,8 @@ export function BoardView() {
       </div>
 
       <aside className="mt-10 space-y-6 lg:mt-0">
-        <div className="space-y-3">
-          <Eyebrow>How this works</Eyebrow>
-          <ol className="space-y-3 text-sm leading-relaxed text-ink-soft">
-            <li>
-              <strong className="font-semibold text-foreground">Post or upvote.</strong> One vote per person; tap again to take it back.
-            </li>
-            <li>
-              <strong className="font-semibold text-foreground">Add to someone's question.</strong> Details and variations sit underneath; the
-              original isn't changed.
-            </li>
-            <li>
-              <strong className="font-semibold text-foreground">We start at the top.</strong> The hosts work down the list live, most votes
-              first.
-            </li>
-            <li>
-              <strong className="font-semibold text-foreground">Come back afterward.</strong> Answers, drawings and the recording are linked to
-              each question.
-            </li>
-          </ol>
-        </div>
+        <HowItWorks />
+        <HostNote />
         {phase === "live" && store.board?.about && (
           <div className="space-y-2">
             <Eyebrow>About this session</Eyebrow>

@@ -1,4 +1,40 @@
-import type { Question } from "./types";
+import { AUTO_AFTER_GRACE_MIN } from "./types";
+import type { Board, Phase, Question } from "./types";
+
+/** When the session's scheduled end is, in ms. */
+export const endsAt = (b: Pick<Board, "startsAt" | "durationMin">) => b.startsAt + b.durationMin * 60000;
+
+/** When the live session started: when the hosts switched to Live, or the scheduled start. */
+export const liveStart = (b: Pick<Board, "liveAt" | "startsAt">) => b.liveAt || b.startsAt;
+
+/**
+ * The phase everyone sees. A board the hosts left in Live well past its end time shows as After,
+ * unless a host switched it to Live again after that point (sessions often run long).
+ * Only boards that went live with this version (liveAt set) switch by themselves.
+ */
+export function effectivePhase(b: Pick<Board, "phase" | "liveAt" | "phaseAt" | "startsAt" | "durationMin">, now: number): Phase {
+  if (b.phase !== "live" || !b.liveAt || !b.startsAt) return b.phase;
+  const cutoff = endsAt(b) + AUTO_AFTER_GRACE_MIN * 60000;
+  return now > cutoff && b.phaseAt < cutoff ? "after" : "live";
+}
+
+/** 1:02:15 or 42:10 */
+export function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+}
+
+/** "about 25 min left", "about 1 hr 10 min left", "running 12 min over" */
+export function softTimeLeft(ms: number): string {
+  const mins = Math.round(Math.abs(ms) / 60000);
+  const span = mins >= 60 ? `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""}` : `${mins} min`;
+  if (ms >= 0) return mins <= 1 ? "about to wrap up" : `about ${span} left`;
+  return mins <= 1 ? "right at the end time" : `running ${span} over`;
+}
 
 /** Most votes first; ties keep the order they were posted in. */
 export function rankQuestions(questions: Question[]): Question[] {

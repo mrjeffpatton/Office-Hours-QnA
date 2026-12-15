@@ -11,6 +11,7 @@ import { useView } from "@/view";
 import { Button } from "./button";
 import { Textarea } from "./fields";
 import { NameFields, useIdentity } from "./PostForm";
+import { ShareList } from "./Live";
 import { Tag } from "./ui";
 
 export function Byline({ q, viewerOwns }: { q: Question; viewerOwns: boolean }) {
@@ -243,6 +244,8 @@ export function QuestionCard({ q, mode }: { q: Question; mode: "open" | "answere
             </ul>
           )}
 
+          {!isNow && <ShareList qid={q.id} className="mt-3" />}
+
           {adding && <DetailForm q={q} onDone={() => setAdding(false)} />}
           {editing && <HostEdit q={q} onDone={() => setEditing(false)} />}
 
@@ -255,7 +258,23 @@ export function QuestionCard({ q, mode }: { q: Question; mode: "open" | "answere
                 </Button>
               )}
               {isHost && mode === "open" && phase === "live" && !isNow && (
-                <Button variant="ghost" size="sm" onClick={() => a?.setNow(q.id)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  title="Puts this one up now, and marks the one being discussed answered"
+                  onClick={async () => {
+                    if (!a) return;
+                    const answeredId = await a.setNow(q.id, { answerPrevious: true });
+                    const prev = answeredId ? store.questions.find((x) => x.id === answeredId) : undefined;
+                    if (prev) {
+                      toast.success("Marked the last one answered", {
+                        description: prev.text.length > 80 ? `${prev.text.slice(0, 80)}…` : prev.text,
+                        action: { label: "Undo", onClick: () => void a.reopen(prev.id) },
+                      });
+                    }
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                >
                   <Mic aria-hidden />
                   Discuss now
                 </Button>

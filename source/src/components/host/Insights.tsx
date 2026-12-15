@@ -1,3 +1,4 @@
+import { liveStart } from "@/logic";
 import { useStore } from "@/store";
 import type { EventType, Phase, UsageEvent } from "@/types";
 
@@ -42,6 +43,17 @@ export function Insights() {
   const joined = uniq(events, "join_zoom");
   const cameBack = uniq(events, "visit", "after");
   const recordingOpens = uniq(events, "open_recording");
+  // M9: questions put up as "now discussing" during the session.
+  const discussed = questions.filter((q) => q.discussedAt).length;
+  // M10: people whose first visit came after the session (never before or during).
+  const firstPhase = new Map<string, Phase>();
+  for (const e of [...events].filter((e) => e.type === "visit").sort((a, b) => a.at - b.at)) if (!firstPhase.has(e.uid)) firstPhase.set(e.uid, e.phase);
+  const firstAfter = [...firstPhase.values()].filter((p) => p === "after").length;
+  const start = liveStart(board);
+  const duringLive = (t: number) => start > 0 && t >= start;
+  const liveShares = store.shares.filter((x) => duringLive(x.createdAt));
+  const liveDetails = questions.reduce((n, q) => n + q.additions.filter((a) => duringLive(a.createdAt)).length, 0);
+  const sharers = uniq(events, "share");
 
   // Activity by day, from the first event to today.
   const byDay = new Map<string, { visits: number; posts: number; votes: number }>();
@@ -106,6 +118,22 @@ export function Insights() {
           <Stat label="Clicked Join on Zoom" value={joined} />
           <Stat label="Came back for results" value={cameBack} note="Visited after the session ended" />
           <Stat label="Opened the recording" value={recordingOpens} />
+        </div>
+      </section>
+
+      <section aria-labelledby="ins-live" className="space-y-3">
+        <h2 id="ins-live" className="text-xl">
+          The live session
+        </h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat label="Questions discussed live" value={`${discussed} of ${questions.length}`} note="Put up as Now discussing (M9)" />
+          <Stat
+            label="Useful additions"
+            value={liveShares.length + liveDetails}
+            note={`${liveShares.filter((x) => x.kind === "comment").length} comments, ${liveShares.filter((x) => x.kind === "link").length} links, ${liveShares.filter((x) => x.kind === "image").length} pictures, ${liveDetails} details`}
+          />
+          <Stat label="People who added to the discussion" value={sharers} note="Attendees only; hosts aren't counted" />
+          <Stat label="First visit after the session" value={firstAfter} note="Never opened the board before or during (M10)" />
         </div>
       </section>
 
