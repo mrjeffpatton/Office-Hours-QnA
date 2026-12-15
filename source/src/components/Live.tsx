@@ -72,7 +72,7 @@ export function LiveHeading() {
         <h1 className="text-balance text-2xl leading-tight sm:text-3xl">{b.title}</h1>
         {b.startsAt > 0 && (
           <p className="text-xs text-muted-foreground">
-            Started {clockTime(c.start)} · {clock(c.runMs)} in · ends {clockTime(endsAt(b))}
+            Started {clockTime(c.start)} · ends about {clockTime(endsAt(b))}
           </p>
         )}
       </div>
@@ -98,9 +98,9 @@ function Scoreboard({ counts: c }: { counts: ReturnType<typeof useLiveCounts> })
       <Stat label="Run time" value={clock(c.runMs)} />
       <Stat label="Answered" value={`${c.answered} of ${c.total}`} />
       <Stat label="New questions" value={c.newQuestions} note="Posted since we went live" />
-      <Stat label="Useful additions" value={c.additions} note="Comments, links, pictures and details posted during the discussion" />
+      <Stat label="Added live" value={c.additions} note="Comments, links, pictures and details posted during the discussion" />
       <Stat label="Votes" value={c.liveVotes ?? "—"} note="Votes cast during the session" />
-      <Stat label="Time left" value={softTimeLeft(c.leftMs)} soft note="Sessions often run long, so this is a soft end" />
+      <Stat label={c.leftMs >= 0 ? "Left (soft)" : "Past the end"} value={softTimeLeft(c.leftMs)} soft note="Sessions often run long, so this is a soft end" />
     </dl>
   );
 }

@@ -18,22 +18,22 @@ export function effectivePhase(b: Pick<Board, "phase" | "liveAt" | "phaseAt" | "
   return now > cutoff && b.phaseAt < cutoff ? "after" : "live";
 }
 
-/** 1:02:15 or 42:10 */
+/** 1:02:15, or 0:42:10 */
 export function clock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const sec = total % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+  return `${h}:${pad(m)}:${pad(sec)}`;
 }
 
-/** "about 25 min left", "about 1 hr 10 min left", "running 12 min over" */
+/** "~25 min", "~1h 10m", "12 min over": a soft end, since sessions often run long. */
 export function softTimeLeft(ms: number): string {
   const mins = Math.round(Math.abs(ms) / 60000);
-  const span = mins >= 60 ? `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""}` : `${mins} min`;
-  if (ms >= 0) return mins <= 1 ? "about to wrap up" : `about ${span} left`;
-  return mins <= 1 ? "right at the end time" : `running ${span} over`;
+  const span = mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}` : `${mins} min`;
+  if (ms >= 0) return mins <= 1 ? "wrapping up" : `~${span}`;
+  return mins <= 1 ? "at the end" : `${span} over`;
 }
 
 /** Most votes first; ties keep the order they were posted in. */

@@ -122,7 +122,7 @@ export function BoardView() {
         ) : (
           <SessionHeader />
         )}
-        <PostForm startOpen={phase === "before"} />
+        <PostForm key={phase} startOpen={phase === "before"} />
 
         <section aria-labelledby="questions-heading" className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
