@@ -26,7 +26,7 @@ function HostNote() {
         </p>
       )}
       <p className="break-all rounded-lg bg-muted px-3 py-2 text-xs text-ink-soft">{store.attendeeLink}</p>
-      <div className="flex flex-col gap-2 [&_button]:justify-start">
+      <div className="flex flex-col gap-2 [&_button]:justify-start [&_button]:text-left">
         {phase === "before" && (
           <Button variant="outline" onClick={() => go("seed")}>
             <Sprout aria-hidden />
