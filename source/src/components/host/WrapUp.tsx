@@ -2,7 +2,7 @@ import { Clock, ImagePlus, Play, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 
-import { playableVideo, secondsToTimestamp, shortLabel, shrinkImage, timestampToSeconds } from "@/logic";
+import { answerGroups, playableVideo, secondsToTimestamp, shortLabel, shrinkImage, suggestedGroups, timestampToSeconds } from "@/logic";
 import { useStore } from "@/store";
 import type { Drawing, FollowUp, Question } from "@/types";
 import { useView } from "@/view";
@@ -72,21 +72,73 @@ function ShortLabelField({ q }: { q: Question }) {
   );
 }
 
-function AnswerFields({ q, video }: { q: Question; video: RefObject<HTMLVideoElement | null> | null }) {
+/** One answer in the recording: a single question, or several answered together. One timestamp and one short answer for all of them. */
+function AnswerFields({ group, video, others }: { group: Question[]; video: RefObject<HTMLVideoElement | null> | null; others: Question[] }) {
   const store = useStore();
   const id = useId();
-  const ts = useDraft(q.timestamp, (v) => store.actions?.patchQuestion(q.id, { timestamp: v.trim().slice(0, 12) }));
-  const ans = useDraft(q.answer, (v) => store.actions?.patchQuestion(q.id, { answer: v.slice(0, 3000) }));
+  const lead = group[0];
+  const ids = group.map((q) => q.id);
+  const save = (patch: { answer?: string; timestamp?: string }) => store.actions?.patchQuestions(ids, patch);
+  const ts = useDraft(lead.timestamp, (v) => save({ timestamp: v.trim().slice(0, 12) }));
+  const ans = useDraft(lead.answer, (v) => save({ answer: v.slice(0, 3000) }));
+  const together = group.length > 1;
+  const canJoin = Boolean(lead.answer.trim() && lead.timestamp.trim());
   return (
-    <li className="border-t border-border pt-4">
-      <div className="flex items-start justify-between gap-3">
-        <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
-        <Button variant="ghost" size="sm" className="shrink-0" onClick={() => store.actions?.reopen(q.id)}>
-          <Undo2 aria-hidden />
-          Not answered
-        </Button>
-      </div>
-      <ShortLabelField q={q} />
+    <li className={together ? "rounded-xl border-2 border-primary/40 bg-accent/40 p-4" : "border-t border-border pt-4"}>
+      {together && <p className="eyebrow mb-2">Answered together · {group.length} questions</p>}
+      <ul className={together ? "space-y-3" : ""}>
+        {group.map((q) => (
+          <li key={q.id} className={together ? "rounded-lg bg-card p-3" : ""}>
+            <div className="flex items-start justify-between gap-3">
+              <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
+              <div className="flex shrink-0 flex-col items-end">
+                <Button variant="ghost" size="sm" onClick={() => store.actions?.reopen(q.id)}>
+                  <Undo2 aria-hidden />
+                  Not answered
+                </Button>
+                {together && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void store.actions?.patchQuestion(q.id, { answer: "" })?.then(() => toast.success("Answered on its own now. Give it its own short answer."))}
+                  >
+                    <X aria-hidden />
+                    Answer separately
+                  </Button>
+                )}
+              </div>
+            </div>
+            <ShortLabelField q={q} />
+          </li>
+        ))}
+      </ul>
+      {others.length > 0 && (
+        <div className="mt-3">
+          <label htmlFor={`${id}-join`} className="sr-only">
+            Answered together with another question
+          </label>
+          <select
+            id={`${id}-join`}
+            value=""
+            disabled={!canJoin}
+            className="min-h-10 w-full cursor-pointer rounded-lg border border-input bg-card px-3 text-sm text-ink-soft disabled:cursor-not-allowed disabled:opacity-60"
+            onChange={(e) => {
+              const q = others.find((o) => o.id === e.target.value);
+              if (!q) return;
+              void store.actions
+                ?.patchQuestions([q.id], { answer: lead.answer, timestamp: lead.timestamp })
+                .then(() => toast.success("Answered together", { description: shortLabel(q) }));
+            }}
+          >
+            <option value="">{canJoin ? "Answered together with…" : "Answered together with… (add a time and short answer first)"}</option>
+            {others.map((q) => (
+              <option key={q.id} value={q.id} title={q.text}>
+                {shortLabel(q, 90)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="mt-3 grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
         <div>
           <label htmlFor={`${id}-ts`} className="mb-1.5 block text-sm font-medium text-ink-soft">
@@ -102,25 +154,25 @@ function AnswerFields({ q, video }: { q: Question; video: RefObject<HTMLVideoEle
                   const v = video.current;
                   if (!v) return;
                   const stamp = secondsToTimestamp(v.currentTime);
-                  void store.actions?.patchQuestion(q.id, { timestamp: stamp })?.then(() => toast.success(`Timestamp set to ${stamp}`));
+                  void save({ timestamp: stamp })?.then(() => toast.success(`Timestamp set to ${stamp}`));
                 }}
               >
                 <Clock aria-hidden />
                 Use player time
               </Button>
-              {q.timestamp && timestampToSeconds(q.timestamp) !== Number.MAX_SAFE_INTEGER && (
+              {lead.timestamp && timestampToSeconds(lead.timestamp) !== Number.MAX_SAFE_INTEGER && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     const v = video.current;
                     if (!v) return;
-                    v.currentTime = timestampToSeconds(q.timestamp);
+                    v.currentTime = timestampToSeconds(lead.timestamp);
                     void v.play().catch(() => {});
                   }}
                 >
                   <Play aria-hidden />
-                  Play from {q.timestamp}
+                  Play from {lead.timestamp}
                 </Button>
               )}
             </div>
@@ -128,11 +180,43 @@ function AnswerFields({ q, video }: { q: Question; video: RefObject<HTMLVideoEle
         </div>
         <div>
           <label htmlFor={`${id}-ans`} className="mb-1.5 block text-sm font-medium text-ink-soft">
-            Short written answer
+            Short written answer{together ? ", for all of them" : ""}
           </label>
           <Textarea id={`${id}-ans`} rows={3} {...ans} />
         </div>
       </div>
+    </li>
+  );
+}
+
+/** "These look like one answer": questions with the same short answer, or the same time and a drawing in common. */
+function GroupSuggestion({ cluster }: { cluster: Question[] }) {
+  const store = useStore();
+  const lead = [...cluster].sort((a, b) => b.answer.trim().length - a.answer.trim().length || (b.timestamp ? 1 : 0) - (a.timestamp ? 1 : 0))[0];
+  return (
+    <li className="rounded-xl border border-dashed border-primary bg-accent/40 p-4">
+      <p className="text-sm font-semibold text-foreground">These {cluster.length} look like one answer. Answer them together?</p>
+      <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-ink-soft">
+        {cluster.map((q) => (
+          <li key={q.id} title={q.text}>
+            {shortLabel(q)}
+          </li>
+        ))}
+      </ul>
+      <Button
+        size="sm"
+        className="mt-3"
+        onClick={() =>
+          void store.actions
+            ?.patchQuestions(
+              cluster.map((q) => q.id),
+              { answer: lead.answer, timestamp: lead.timestamp },
+            )
+            .then(() => toast.success(`${cluster.length} questions answered together`))
+        }
+      >
+        Answer them together
+      </Button>
     </li>
   );
 }
@@ -388,7 +472,7 @@ export function WrapUp() {
         )}
       </Step>
 
-      <Step n={4} title="Timestamp and summarize each answer" hint="Minutes and seconds into the recording, plus two or three plain sentences. Saves when you leave the field.">
+      <Step n={4} title="Timestamp and summarize each answer" hint="Minutes and seconds into the recording, plus two or three plain sentences. Questions answered in one discussion share one time and one answer. Saves when you leave the field.">
         {playable && (
           <div className="sticky top-2 z-10 rounded-xl bg-night p-2 shadow-card">
             <video ref={video} src={playable} controls preload="metadata" className="aspect-video max-h-[40vh] w-full rounded-lg bg-black" />
@@ -396,8 +480,16 @@ export function WrapUp() {
           </div>
         )}
         <ul className="space-y-5">
-          {answered.map((q) => (
-            <AnswerFields key={q.id} q={q} video={playable ? video : null} />
+          {suggestedGroups(answered, store.drawings).map((cluster) => (
+            <GroupSuggestion key={cluster.map((q) => q.id).join()} cluster={cluster} />
+          ))}
+          {answerGroups(answered).map((group) => (
+            <AnswerFields
+              key={group[0].id}
+              group={group}
+              video={playable ? video : null}
+              others={answered.filter((q) => !group.includes(q))}
+            />
           ))}
           {answered.length === 0 && <li className="text-sm text-muted-foreground">No answered questions yet.</li>}
         </ul>

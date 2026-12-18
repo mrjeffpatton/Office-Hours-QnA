@@ -488,6 +488,12 @@ function useOfficeHours() {
         updateDoc(doc(db, "boards", b), patch),
       patchQuestion: (qid: string, patch: Partial<{ text: string; short: string; kind: Kind; answer: string; timestamp: string; followUp: FollowUp }>) =>
         updateDoc(qref(qid), patch),
+      /** The same change to several questions at once, so a group of questions answered together never splits halfway. */
+      patchQuestions: (qids: string[], patch: Partial<{ answer: string; timestamp: string }>) => {
+        const batch = writeBatch(db);
+        for (const qid of qids) batch.update(qref(qid), patch);
+        return batch.commit();
+      },
       deleteQuestion: (qid: string) => deleteDoc(qref(qid)),
       deleteDetail: (id: string) => deleteDoc(doc(db, "boards", b, "comments", id)),
       /** Fold one question into another: votes add up, details move over, and the merged wording stays visible as a detail. */

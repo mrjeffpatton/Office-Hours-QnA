@@ -1,7 +1,7 @@
 import { ArrowRight, ExternalLink, PlayCircle } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { playableVideo, secondsToTimestamp, rankQuestions, recordingLinkAt, resultsMessage, shortLabel, timestampToSeconds } from "@/logic";
+import { answerGroups, playableVideo, secondsToTimestamp, rankQuestions, recordingLinkAt, resultsMessage, shortLabel, timestampToSeconds } from "@/logic";
 import type { Question } from "@/types";
 import { useStore } from "@/store";
 import type { FollowUp } from "@/types";
@@ -49,7 +49,10 @@ export function ResultsView() {
   if (!store.board) return null;
   const shownUnanswered = isHost ? unanswered : unanswered.filter((q) => q.followUp !== "drop");
   const recording = safeHttps(store.board.recordingUrl);
-  const chapters = answered.filter((q) => q.timestamp);
+  /** Questions answered in one discussion share an answer and a time, so they show as one. */
+  const groups = answerGroups(answered);
+  const chapters = groups.filter((g) => g[0].timestamp).map((g) => g[0]);
+  const groupOf = new Map(groups.flatMap((g) => g.map((q) => [q.id, g] as const)));
   const openRecording = () => store.log("open_recording");
   const playable = recording ? playableVideo(recording) : "";
   /** The title screen shows the drawing for the top answer, or any drawing. */
@@ -215,7 +218,10 @@ export function ResultsView() {
                     className={`grid min-h-11 w-full cursor-pointer grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:text-brand-bright ${playing ? "bg-white/10" : ""}`}
                   >
                     <span className="font-semibold tabular-nums text-brand-bright">{q.timestamp}</span>
-                    <span className="line-clamp-2">{shortLabel(q)}</span>
+                    <span className="line-clamp-2">
+                      {shortLabel(q)}
+                      {(groupOf.get(q.id)?.length ?? 1) > 1 && <span className="text-night-foreground/60"> + {(groupOf.get(q.id)?.length ?? 1) - 1} more</span>}
+                    </span>
                   </button>
                 </li>
                 );
@@ -234,36 +240,62 @@ export function ResultsView() {
           </h2>
           {answered.length === 0 && <p className="text-base text-ink-soft">Nothing was marked answered in this session.</p>}
           <ul className="space-y-4">
-            {answered.map((q) => {
-              const drawings = store.drawings.filter((d) => d.qids.includes(q.id));
-              const mine = q.authorUid === store.uid && !q.seeded;
+            {groups.map((group) => {
+              const q = group[0];
+              const ids = new Set(group.map((x) => x.id));
+              const drawings = store.drawings.filter((d) => d.qids.some((id) => ids.has(id)));
+              const isMine = (x: Question) => x.authorUid === store.uid && !x.seeded;
+              const mine = group.some(isMine);
+              const votes = group.reduce((n, x) => n + x.votes, 0);
+              const additions = group.reduce((n, x) => n + x.additions.length, 0);
+              const together = group.length > 1;
               return (
                 <li key={q.id} id={`answer-${q.id}`} className="scroll-mt-24 rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6">
                   <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                    <Tag tone={q.kind === "topic" ? "sense" : "deliver"}>{q.kind === "topic" ? "Topic" : "Question"}</Tag>
+                    {!together && <Tag tone={q.kind === "topic" ? "sense" : "deliver"}>{q.kind === "topic" ? "Topic" : "Question"}</Tag>}
+                    {together && <Tag tone="deliver">{group.length} questions, one answer</Tag>}
                     <Tag tone="discover">Answered</Tag>
                     {mine && <Tag>Yours</Tag>}
-                    <span className="text-sm text-muted-foreground">{q.votes} votes</span>
+                    <span className="text-sm text-muted-foreground">
+                      {votes} {votes === 1 ? "vote" : "votes"}
+                    </span>
                   </div>
-                  <h3 className="break-words text-xl leading-snug">{q.text}</h3>
-                  <div className="mt-1.5">
-                    <Byline q={q} viewerOwns={mine} />
-                  </div>
-                  {q.additions.length > 0 && (
+                  {together ? (
+                    <ol className="space-y-3">
+                      {group.map((x) => (
+                        <li key={x.id} id={x.id === q.id ? undefined : `answer-${x.id}`} className="scroll-mt-24 border-l-2 border-border pl-3">
+                          <h3 className="break-words text-lg leading-snug">{x.text}</h3>
+                          <div className="mt-1">
+                            <Byline q={x} viewerOwns={isMine(x)} />
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <>
+                      <h3 className="break-words text-xl leading-snug">{q.text}</h3>
+                      <div className="mt-1.5">
+                        <Byline q={q} viewerOwns={mine} />
+                      </div>
+                    </>
+                  )}
+                  {additions > 0 && (
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Included {q.additions.length} added {q.additions.length === 1 ? "detail" : "details"} from colleagues.
+                      Included {additions} added {additions === 1 ? "detail" : "details"} from colleagues.
                     </p>
                   )}
                   <div className="mt-4 border-l-4 border-primary pl-4">
-                    <p className="eyebrow">The short answer</p>
+                    <p className="eyebrow">{together ? "The short answer to all of them" : "The short answer"}</p>
                     <p className="mt-1 whitespace-pre-wrap text-base leading-relaxed text-ink-soft">
                       {q.answer || "Written notes for this one are on their way."}
                     </p>
                   </div>
-                  {store.shares.some((x) => x.qid === q.id) && (
+                  {group.some((x) => store.shares.some((sh) => sh.qid === x.id)) && (
                     <div className="mt-4">
                       <p className="eyebrow">From the discussion</p>
-                      <ShareList qid={q.id} className="mt-2" />
+                      {group.map((x) => (
+                        <ShareList key={x.id} qid={x.id} className="mt-2" />
+                      ))}
                     </div>
                   )}
                   {drawings.length > 0 && (

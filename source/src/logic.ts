@@ -179,3 +179,39 @@ export function secondsToTimestamp(total: number): string {
   const sec = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
+
+type Answerable = { id: string; answer: string; timestamp: string };
+
+/** Questions answered together share the same short answer and the same time in the recording. Keeps the order of first appearance. */
+export function answerGroups<T extends Answerable>(qs: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const q of qs) {
+    const a = q.answer.trim();
+    const t = q.timestamp.trim();
+    const key = a && t ? `${a}\u0000${t}` : `#${q.id}`;
+    const g = groups.get(key);
+    if (g) g.push(q);
+    else groups.set(key, [q]);
+  }
+  return [...groups.values()];
+}
+
+/** Groups that look like one answer but aren't grouped yet: the same short answer, or the same time and a drawing in common. */
+export function suggestedGroups<T extends Answerable>(qs: T[], drawings: { qids: string[] }[]): T[][] {
+  const groups = answerGroups(qs);
+  const parent = groups.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const pics = groups.map((g) => new Set(drawings.filter((d) => g.some((q) => d.qids.includes(q.id))).map((d) => d)));
+  for (let i = 0; i < groups.length; i++)
+    for (let j = i + 1; j < groups.length; j++) {
+      const a = groups[i][0];
+      const b = groups[j][0];
+      const sameAnswer = a.answer.trim() !== "" && a.answer.trim() === b.answer.trim();
+      const sameTime = a.timestamp.trim() !== "" && a.timestamp.trim() === b.timestamp.trim();
+      const sharePic = [...pics[i]].some((d) => pics[j].has(d));
+      if (sameAnswer || (sameTime && sharePic)) parent[find(j)] = find(i);
+    }
+  const clusters = new Map<number, T[]>();
+  groups.forEach((g, i) => clusters.set(find(i), [...(clusters.get(find(i)) ?? []), ...g]));
+  return [...clusters.values()].filter((c) => answerGroups(c).length > 1);
+}
