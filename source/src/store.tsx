@@ -244,6 +244,7 @@ function useOfficeHours() {
             id: d.id,
             kind: (x.kind === "topic" ? "topic" : "question") as Kind,
             text: String(x.text ?? ""),
+            short: String(x.short ?? ""),
             author: x.anon ? null : String(x.name || "Someone"),
             onBehalfBy: (x.onBehalfBy as string) || null,
             authorUid: String(x.authorUid ?? ""),
@@ -485,7 +486,7 @@ function useOfficeHours() {
       deleteShare: (id: string) => deleteDoc(doc(db, "boards", b, "shares", id)),
       updateBoard: (patch: Partial<Pick<Board, "title" | "client" | "hosts" | "about" | "zoomUrl" | "startsAt" | "durationMin" | "recordingUrl">>) =>
         updateDoc(doc(db, "boards", b), patch),
-      patchQuestion: (qid: string, patch: Partial<{ text: string; kind: Kind; answer: string; timestamp: string; followUp: FollowUp }>) =>
+      patchQuestion: (qid: string, patch: Partial<{ text: string; short: string; kind: Kind; answer: string; timestamp: string; followUp: FollowUp }>) =>
         updateDoc(qref(qid), patch),
       deleteQuestion: (qid: string) => deleteDoc(qref(qid)),
       deleteDetail: (id: string) => deleteDoc(doc(db, "boards", b, "comments", id)),

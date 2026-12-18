@@ -1,6 +1,8 @@
-import { ArrowRight, PlayCircle } from "lucide-react";
+import { ArrowRight, ExternalLink, PlayCircle } from "lucide-react";
+import { useRef } from "react";
 
-import { rankQuestions, resultsMessage, timestampToSeconds } from "@/logic";
+import { playableVideo, rankQuestions, recordingLinkAt, resultsMessage, shortLabel, timestampToSeconds } from "@/logic";
+import type { Question } from "@/types";
 import { useStore } from "@/store";
 import type { FollowUp } from "@/types";
 import { useView } from "@/view";
@@ -44,6 +46,28 @@ export function ResultsView() {
   const recording = safeHttps(store.board.recordingUrl);
   const chapters = answered.filter((q) => q.timestamp);
   const openRecording = () => store.log("open_recording");
+  const playable = recording ? playableVideo(recording) : "";
+  const video = useRef<HTMLVideoElement>(null);
+  const logged = useRef(false);
+  const logOnce = () => {
+    if (logged.current) return;
+    logged.current = true;
+    openRecording();
+  };
+  /** Start the recording at a question's moment: in the player on this page, or a link that opens there where the site allows it. */
+  const watchAt = (q: Question) => {
+    const at = timestampToSeconds(q.timestamp);
+    const v = video.current;
+    if (playable && v) {
+      v.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (at !== Number.MAX_SAFE_INTEGER) v.currentTime = at;
+      void v.play().catch(() => {});
+      logOnce();
+      return;
+    }
+    openRecording();
+    window.open(recordingLinkAt(recording, at), "_blank", "noopener");
+  };
 
   return (
     <main className="mx-auto max-w-6xl gap-10 px-4 py-8 sm:py-10 lg:grid lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -82,7 +106,7 @@ export function ResultsView() {
                 {recording ? "Watch the session" : "The recording isn't up yet"}
               </h2>
             </div>
-            {recording && (
+            {recording && !playable && (
               <a href={recording} target="_blank" rel="noreferrer" onClick={openRecording} className="mt-4 block sm:mt-0">
                 <Button className="w-full sm:w-auto" tabIndex={-1}>
                   <PlayCircle aria-hidden />
@@ -90,18 +114,43 @@ export function ResultsView() {
                 </Button>
               </a>
             )}
+            {playable && (
+              <a
+                href={recording}
+                target="_blank"
+                rel="noreferrer"
+                onClick={openRecording}
+                className="mt-3 inline-flex items-center gap-1.5 text-sm text-night-foreground/80 underline-offset-4 hover:underline sm:mt-0"
+              >
+                <ExternalLink className="size-4" aria-hidden />
+                Open in a new tab
+              </a>
+            )}
           </div>
+          {playable && (
+            <video
+              ref={video}
+              src={playable}
+              controls
+              preload="metadata"
+              onPlay={logOnce}
+              className="mt-4 aspect-video w-full scroll-mt-24 rounded-xl bg-black"
+            >
+              <a href={recording}>Watch the recording</a>
+            </video>
+          )}
           {recording && chapters.length > 0 && (
             <ol className="mt-4 divide-y divide-night-line border-t border-night-line">
               {chapters.map((q) => (
                 <li key={q.id}>
                   <button
                     type="button"
-                    onClick={() => document.getElementById(`answer-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    onClick={() => (playable ? watchAt(q) : document.getElementById(`answer-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))}
+                    title={q.text}
                     className="grid min-h-11 w-full cursor-pointer grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2 py-2 text-left text-sm hover:text-brand-bright"
                   >
                     <span className="font-semibold tabular-nums text-brand-bright">{q.timestamp}</span>
-                    <span className="truncate">{q.text}</span>
+                    <span className="truncate">{shortLabel(q)}</span>
                   </button>
                 </li>
               ))}
@@ -155,12 +204,10 @@ export function ResultsView() {
                     </div>
                   )}
                   {recording && q.timestamp && (
-                    <a href={recording} target="_blank" rel="noreferrer" onClick={openRecording} className="mt-4 inline-block">
-                      <Button variant="outline" tabIndex={-1}>
-                        <PlayCircle aria-hidden />
-                        Watch at {q.timestamp} in the recording
-                      </Button>
-                    </a>
+                    <Button variant="outline" className="mt-4" onClick={() => watchAt(q)}>
+                      <PlayCircle aria-hidden />
+                      Watch at {q.timestamp} in the recording
+                    </Button>
                   )}
                 </li>
               );

@@ -1,8 +1,8 @@
-import { ImagePlus, Trash2, Undo2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { Clock, ImagePlus, Play, Trash2, Undo2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 
-import { shrinkImage } from "@/logic";
+import { playableVideo, secondsToTimestamp, shortLabel, shrinkImage, timestampToSeconds } from "@/logic";
 import { useStore } from "@/store";
 import type { Drawing, FollowUp, Question } from "@/types";
 import { useView } from "@/view";
@@ -54,7 +54,25 @@ function useDraft(saved: string, save: (v: string) => Promise<unknown> | undefin
   };
 }
 
-function AnswerFields({ q }: { q: Question }) {
+const LONG = 72;
+
+/** For long questions: a short label used when tagging drawings and in the recording's chapter list. */
+function ShortLabelField({ q }: { q: Question }) {
+  const store = useStore();
+  const id = useId();
+  const draft = useDraft(q.short, (v) => store.actions?.patchQuestion(q.id, { short: v.trim().slice(0, 120) }));
+  if (q.text.length <= LONG && !q.short) return null;
+  return (
+    <div className="mt-2 grid items-center gap-x-2 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
+      <label htmlFor={`${id}-short`} className="text-sm font-medium text-ink-soft">
+        Short label
+      </label>
+      <Input id={`${id}-short`} maxLength={120} placeholder={shortLabel({ text: q.text })} {...draft} />
+    </div>
+  );
+}
+
+function AnswerFields({ q, video }: { q: Question; video: RefObject<HTMLVideoElement | null> | null }) {
   const store = useStore();
   const id = useId();
   const ts = useDraft(q.timestamp, (v) => store.actions?.patchQuestion(q.id, { timestamp: v.trim().slice(0, 12) }));
@@ -68,12 +86,45 @@ function AnswerFields({ q }: { q: Question }) {
           Not answered
         </Button>
       </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
+      <ShortLabelField q={q} />
+      <div className="mt-3 grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
         <div>
           <label htmlFor={`${id}-ts`} className="mb-1.5 block text-sm font-medium text-ink-soft">
             Timestamp
           </label>
           <Input id={`${id}-ts`} placeholder="12:34" inputMode="numeric" {...ts} />
+          {video && (
+            <div className="mt-1.5 flex flex-col items-start">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const v = video.current;
+                  if (!v) return;
+                  const stamp = secondsToTimestamp(v.currentTime);
+                  void store.actions?.patchQuestion(q.id, { timestamp: stamp })?.then(() => toast.success(`Timestamp set to ${stamp}`));
+                }}
+              >
+                <Clock aria-hidden />
+                Use player time
+              </Button>
+              {q.timestamp && timestampToSeconds(q.timestamp) !== Number.MAX_SAFE_INTEGER && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const v = video.current;
+                    if (!v) return;
+                    v.currentTime = timestampToSeconds(q.timestamp);
+                    void v.play().catch(() => {});
+                  }}
+                >
+                  <Play aria-hidden />
+                  Play from {q.timestamp}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
         <div>
           <label htmlFor={`${id}-ans`} className="mb-1.5 block text-sm font-medium text-ink-soft">
@@ -100,8 +151,6 @@ function useMarkAnswered() {
   };
 }
 
-const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
-
 /** One row of the drawings table: thumbnail, caption, and the questions it answers. */
 function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
   const store = useStore();
@@ -115,7 +164,7 @@ function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
   const otherOnes = untagged.filter((q) => !q.answered);
 
   return (
-    <li className="grid gap-3 border-t border-border py-4 sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.3fr)_auto] sm:items-start sm:gap-4">
+    <li className="grid gap-3 border-t border-border py-4 sm:grid-cols-[13.5rem_minmax(0,1fr)_minmax(0,1.3fr)_auto] sm:items-start sm:gap-4">
       <a href={drawing.dataUrl} target="_blank" rel="noreferrer" title="Open full size" className="block overflow-hidden rounded-lg border border-border bg-card">
         <img src={drawing.dataUrl} alt={`Drawing ${n}: ${drawing.title || "no caption yet"}`} loading="lazy" className="block aspect-[8/5] w-full object-contain" />
       </a>
@@ -130,7 +179,9 @@ function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
           <ul className="flex flex-wrap gap-1.5" aria-label="Questions this drawing answers">
             {tagged.map((q) => (
               <li key={q.id} className="inline-flex max-w-full items-start gap-1 rounded-md bg-accent py-1 pl-2.5 pr-1 text-sm leading-snug text-foreground">
-                <span className="min-w-0 break-words">{short(q.text)}</span>
+                <span className="min-w-0 break-words" title={q.text}>
+                  {shortLabel(q)}
+                </span>
                 <button
                   type="button"
                   className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-background"
@@ -161,8 +212,8 @@ function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
           {answeredOnes.length > 0 && (
             <optgroup label="Answered">
               {answeredOnes.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {short(q.text, 110)}
+                <option key={q.id} value={q.id} title={q.text}>
+                  {shortLabel(q, 90)}
                 </option>
               ))}
             </optgroup>
@@ -170,8 +221,8 @@ function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
           {otherOnes.length > 0 && (
             <optgroup label="Not marked answered yet (tagging marks it answered)">
               {otherOnes.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {short(q.text, 110)}
+                <option key={q.id} value={q.id} title={q.text}>
+                  {shortLabel(q, 90)}
                 </option>
               ))}
             </optgroup>
@@ -195,6 +246,9 @@ export function WrapUp() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const markAnswered = useMarkAnswered();
+  const video = useRef<HTMLVideoElement>(null);
+  const recordingUrl = store.board?.recordingUrl ?? "";
+  const playable = playableVideo(recordingUrl);
 
   const uploadAll = async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/"));
@@ -226,7 +280,7 @@ export function WrapUp() {
   });
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+    <main className="mx-auto max-w-4xl space-y-6 px-4 py-10">
       <header className="space-y-2">
         <Eyebrow>Host · Wrap up</Eyebrow>
         <h1 className="text-3xl leading-tight sm:text-4xl">Turn the session into results</h1>
@@ -236,11 +290,18 @@ export function WrapUp() {
         </p>
       </header>
 
-      <Step n={1} title="Paste the recording link" hint="From Zoom's cloud recordings. The board only keeps the link; the video stays in Zoom, with Zoom's sharing settings. Leave it empty if it isn't ready.">
+      <Step n={1} title="Paste the recording link" hint="Wherever you shared it: Dropbox, Zoom, YouTube. The board only keeps the link; the video stays there, with its sharing settings. Leave it empty if it isn't ready.">
         <label htmlFor={`${id}-rec`} className="sr-only">
           Recording link
         </label>
-        <Input id={`${id}-rec`} type="url" placeholder="https://zoom.us/rec/share/..." {...rec} />
+        <Input id={`${id}-rec`} type="url" placeholder="https://www.dropbox.com/scl/fi/... or https://zoom.us/rec/share/..." {...rec} />
+        {recordingUrl && (
+          <p className="text-sm text-muted-foreground">
+            {playable
+              ? "This one plays right on the results page, so each answer's \"Watch at\" starts at its moment."
+              : "This link opens at the start: Zoom and most video sites can't be told where to begin. A Dropbox link to the mp4 (or a YouTube link) can."}
+          </p>
+        )}
       </Step>
 
       <Step
@@ -252,6 +313,7 @@ export function WrapUp() {
           {unanswered.map((q) => (
             <li key={q.id} className="border-t border-border pt-4">
               <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
+              <ShortLabelField q={q} />
               <Segmented<Outcome>
                 className="mt-3"
                 label={`What happened to: ${q.text}`}
@@ -309,7 +371,7 @@ export function WrapUp() {
         </div>
         {store.drawings.length > 0 && (
           <div>
-            <div className="hidden gap-4 pb-2 text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground sm:grid sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+            <div className="hidden gap-4 pb-2 text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground sm:grid sm:grid-cols-[13.5rem_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
               <span>Drawing</span>
               <span>Caption</span>
               <span>Answers these questions</span>
@@ -325,9 +387,15 @@ export function WrapUp() {
       </Step>
 
       <Step n={4} title="Timestamp and summarize each answer" hint="Minutes and seconds into the recording, plus two or three plain sentences. Saves when you leave the field.">
+        {playable && (
+          <div className="sticky top-2 z-10 rounded-xl bg-night p-2 shadow-card">
+            <video ref={video} src={playable} controls preload="metadata" className="aspect-video max-h-[40vh] w-full rounded-lg bg-black" />
+            <p className="px-1 pt-1.5 text-xs text-night-foreground/80">Find the moment, then press "Use player time" on its question.</p>
+          </div>
+        )}
         <ul className="space-y-5">
           {answered.map((q) => (
-            <AnswerFields key={q.id} q={q} />
+            <AnswerFields key={q.id} q={q} video={playable ? video : null} />
           ))}
           {answered.length === 0 && <li className="text-sm text-muted-foreground">No answered questions yet.</li>}
         </ul>

@@ -45,6 +45,8 @@ export interface Question {
   id: string;
   kind: Kind;
   text: string;
+  /** A host's short label for long questions ("" if none); see shortLabel(). */
+  short: string;
   /** null means anonymous */
   author: string | null;
   onBehalfBy: string | null;

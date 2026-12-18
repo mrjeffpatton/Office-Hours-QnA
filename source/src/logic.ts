@@ -118,3 +118,64 @@ export async function shrinkImage(file: File, maxSide = 1400, quality = 0.82): P
     URL.revokeObjectURL(url);
   }
 }
+
+/** A short label for a long question: the host's own if set, else its first question or sentence, without a leading theme label. */
+export function shortLabel(q: { text: string; short?: string }, max = 72): string {
+  if (q.short?.trim()) return q.short.trim();
+  let t = q.text.trim().replace(/\s+/g, " ");
+  const theme = t.match(/^([^?:.!]{3,60}):\s+(.+)$/);
+  if (theme) t = theme[2];
+  const end = t.search(/[?.!](\s|$)/);
+  if (end > 0 && end < t.length - 1) t = t.slice(0, end + 1);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > max * 0.6 ? cut.lastIndexOf(" ") : max).trimEnd()}…`;
+}
+
+/** A video address the page can play itself (and so start at any moment), or "" if it can't. Dropbox file links and direct video files work; Zoom, YouTube and Vimeo pages don't. */
+export function playableVideo(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "";
+  }
+  if (u.protocol !== "https:") return "";
+  const host = u.hostname.replace(/^www\./, "");
+  if (host === "dropbox.com" && /^\/(scl\/fi|s)\//.test(u.pathname)) {
+    u.searchParams.delete("dl");
+    u.searchParams.set("raw", "1");
+    return u.href;
+  }
+  if (host.endsWith("dropboxusercontent.com") || /\.(mp4|m4v|webm|mov)$/i.test(u.pathname)) return u.href;
+  return "";
+}
+
+/** A link that opens the recording at a moment, where the site allows it; otherwise the plain link. */
+export function recordingLinkAt(url: string, seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds === Number.MAX_SAFE_INTEGER) return url;
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^(www|m)\./, "");
+    if (host === "youtube.com" || host === "youtu.be") {
+      u.searchParams.set("t", `${Math.floor(seconds)}s`);
+      return u.href;
+    }
+    if (host === "vimeo.com") {
+      u.hash = `t=${Math.floor(seconds)}s`;
+      return u.href;
+    }
+  } catch {
+    /* fall through */
+  }
+  return url;
+}
+
+/** 410 → "6:50"; 4500 → "1:15:00". */
+export function secondsToTimestamp(total: number): string {
+  const s = Math.max(0, Math.floor(total));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
