@@ -85,6 +85,7 @@ export interface Drawing {
   title: string;
   dataUrl: string;
   qids: string[];
+  createdAt: number;
 }
 
 export const EVENT_TYPES = [

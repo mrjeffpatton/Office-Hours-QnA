@@ -294,10 +294,12 @@ function useOfficeHours() {
       ),
       onSnapshot(collection(db, "boards", boardId, "drawings"), (s) =>
         setDrawings(
-          s.docs.map((d) => {
-            const x = d.data();
-            return { id: d.id, title: String(x.title ?? ""), dataUrl: String(x.dataUrl ?? ""), qids: (x.qids as string[]) ?? [] };
-          }),
+          s.docs
+            .map((d) => {
+              const x = d.data();
+              return { id: d.id, title: String(x.title ?? ""), dataUrl: String(x.dataUrl ?? ""), qids: (x.qids as string[]) ?? [], createdAt: ms(x.createdAt) };
+            })
+            .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
         ),
       ),
       onSnapshot(collection(db, "boards", boardId, "shares"), (s) =>
@@ -515,6 +517,7 @@ function useOfficeHours() {
         const qids = d.qids.includes(qid) ? d.qids.filter((x) => x !== qid) : [...d.qids, qid];
         return updateDoc(doc(db, "boards", b, "drawings", drawingId), { qids });
       },
+      renameDrawing: (drawingId: string, title: string) => updateDoc(doc(db, "boards", b, "drawings", drawingId), { title }),
       deleteDrawing: (drawingId: string) => deleteDoc(doc(db, "boards", b, "drawings", drawingId)),
     };
   }, [user, myVotes, pendingVotes, rawQuestions, additions, drawings, log]);
@@ -591,6 +594,8 @@ export async function createBoard(input: {
 
 type Store = ReturnType<typeof useOfficeHours>;
 const Ctx = createContext<Store | null>(null);
+/** For test pages that supply a stand-in store. */
+export const StoreContext = Ctx;
 
 export function OfficeHoursProvider({ children }: { children: ReactNode }) {
   const value = useOfficeHours();

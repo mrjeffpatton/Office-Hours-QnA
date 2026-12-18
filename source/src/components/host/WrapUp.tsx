@@ -1,18 +1,21 @@
-import { ImagePlus, Trash2 } from "lucide-react";
+import { ImagePlus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { shrinkImage } from "@/logic";
 import { useStore } from "@/store";
-import type { FollowUp, Question } from "@/types";
+import type { Drawing, FollowUp, Question } from "@/types";
 import { useView } from "@/view";
 
 import { Button } from "../button";
 import { Input, Textarea } from "../fields";
 import { useResults } from "../ResultsView";
-import { Card, CopyButton, DrawingCard, Eyebrow, Segmented } from "../ui";
+import { Card, CopyButton, Eyebrow, Segmented } from "../ui";
 
-const FOLLOW_UP_OPTIONS: readonly { value: FollowUp; label: string }[] = [
+type Outcome = FollowUp | "answered";
+
+const OUTCOME_OPTIONS: readonly { value: Outcome; label: string }[] = [
+  { value: "answered", label: "Answered in the session" },
   { value: "carry", label: "Carry to next session" },
   { value: "written", label: "Answer in writing" },
   { value: "drop", label: "Drop" },
@@ -58,7 +61,13 @@ function AnswerFields({ q }: { q: Question }) {
   const ans = useDraft(q.answer, (v) => store.actions?.patchQuestion(q.id, { answer: v.slice(0, 3000) }));
   return (
     <li className="border-t border-border pt-4">
-      <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
+      <div className="flex items-start justify-between gap-3">
+        <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
+        <Button variant="ghost" size="sm" className="shrink-0" onClick={() => store.actions?.reopen(q.id)}>
+          <Undo2 aria-hidden />
+          Not answered
+        </Button>
+      </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
         <div>
           <label htmlFor={`${id}-ts`} className="mb-1.5 block text-sm font-medium text-ink-soft">
@@ -77,14 +86,136 @@ function AnswerFields({ q }: { q: Question }) {
   );
 }
 
+/** Mark a question answered after the fact, with Undo. */
+function useMarkAnswered() {
+  const store = useStore();
+  return (q: Question, why = "Marked answered in the session") => {
+    if (!store.actions || q.answered) return;
+    void store.actions.markAnswered(q.id).then(() =>
+      toast.success(why, {
+        description: q.text.length > 90 ? `${q.text.slice(0, 90)}…` : q.text,
+        action: { label: "Undo", onClick: () => void store.actions?.reopen(q.id) },
+      }),
+    );
+  };
+}
+
+const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
+
+/** One row of the drawings table: thumbnail, caption, and the questions it answers. */
+function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
+  const store = useStore();
+  const id = useId();
+  const markAnswered = useMarkAnswered();
+  const caption = useDraft(drawing.title, (v) => store.actions?.renameDrawing(drawing.id, v.trim().slice(0, 120)));
+  const byId = new Map(store.questions.map((q) => [q.id, q]));
+  const tagged = drawing.qids.map((qid) => byId.get(qid)).filter((q): q is Question => Boolean(q));
+  const untagged = store.questions.filter((q) => !drawing.qids.includes(q.id));
+  const answeredOnes = untagged.filter((q) => q.answered);
+  const otherOnes = untagged.filter((q) => !q.answered);
+
+  return (
+    <li className="grid gap-3 border-t border-border py-4 sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.3fr)_auto] sm:items-start sm:gap-4">
+      <a href={drawing.dataUrl} target="_blank" rel="noreferrer" title="Open full size" className="block overflow-hidden rounded-lg border border-border bg-card">
+        <img src={drawing.dataUrl} alt={`Drawing ${n}: ${drawing.title || "no caption yet"}`} loading="lazy" className="block aspect-[8/5] w-full object-contain" />
+      </a>
+      <div>
+        <label htmlFor={`${id}-cap`} className="mb-1.5 block text-sm font-medium text-ink-soft sm:sr-only">
+          Caption
+        </label>
+        <Textarea id={`${id}-cap`} rows={2} maxLength={120} placeholder={`Caption for drawing ${n}`} {...caption} />
+      </div>
+      <div className="space-y-2">
+        {tagged.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Questions this drawing answers">
+            {tagged.map((q) => (
+              <li key={q.id} className="inline-flex max-w-full items-start gap-1 rounded-md bg-accent py-1 pl-2.5 pr-1 text-sm leading-snug text-foreground">
+                <span className="min-w-0 break-words">{short(q.text)}</span>
+                <button
+                  type="button"
+                  className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-background"
+                  aria-label={`Untag: ${q.text}`}
+                  onClick={() => store.actions?.toggleDrawing(drawing.id, q.id)}
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label htmlFor={`${id}-tag`} className="sr-only">
+          Tag a question for drawing {n}
+        </label>
+        <select
+          id={`${id}-tag`}
+          value=""
+          className="min-h-10 w-full cursor-pointer rounded-lg border border-input bg-card px-3 text-sm text-ink-soft"
+          onChange={(e) => {
+            const q = byId.get(e.target.value);
+            if (!q) return;
+            void store.actions?.toggleDrawing(drawing.id, q.id);
+            if (!q.answered) markAnswered(q, "Tagged, and marked answered in the session");
+          }}
+        >
+          <option value="">{tagged.length ? "Tag another question…" : "Tag the question it answers…"}</option>
+          {answeredOnes.length > 0 && (
+            <optgroup label="Answered">
+              {answeredOnes.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {short(q.text, 110)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {otherOnes.length > 0 && (
+            <optgroup label="Not marked answered yet (tagging marks it answered)">
+              {otherOnes.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {short(q.text, 110)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </div>
+      <Button variant="ghost" size="sm" className="justify-self-start" onClick={() => store.actions?.deleteDrawing(drawing.id)} aria-label={`Remove drawing ${n}`}>
+        <Trash2 aria-hidden />
+        <span className="sm:sr-only">Remove</span>
+      </Button>
+    </li>
+  );
+}
+
 export function WrapUp() {
   const store = useStore();
   const { go, setAsAttendee } = useView();
   const { answered, unanswered, message } = useResults();
   const id = useId();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [drawingTitle, setDrawingTitle] = useState("");
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const markAnswered = useMarkAnswered();
+
+  const uploadAll = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    if (!images.length || !store.actions) return;
+    setProgress({ done: 0, total: images.length });
+    let failed = 0;
+    for (const [i, file] of images.entries()) {
+      try {
+        const dataUrl = await shrinkImage(file);
+        const caption = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+        await store.actions.addDrawing(caption.slice(0, 120), dataUrl);
+      } catch {
+        failed += 1;
+      }
+      setProgress({ done: i + 1, total: images.length });
+    }
+    setProgress(null);
+    const added = images.length - failed;
+    if (added) toast.success(`${added} drawing${added === 1 ? "" : "s"} added. Now caption and tag them below.`);
+    if (failed) toast.error(`${failed} picture${failed === 1 ? "" : "s"} couldn't be added. Try smaller images.`);
+  };
   const rec = useDraft(store.board?.recordingUrl ?? "", (v) => {
     const url = v.trim();
     if (url && !/^https:\/\//i.test(url)) {
@@ -100,108 +231,105 @@ export function WrapUp() {
         <Eyebrow>Host · Wrap up</Eyebrow>
         <h1 className="text-3xl leading-tight sm:text-4xl">Turn the session into results</h1>
         <p className="text-base text-ink-soft">
-          Five short steps. When you're ready, set the session to <strong>After</strong> in the bar above and attendees see the results page.
+          Five short steps. Start with which questions got answered, so they're ready to tag drawings to. When you're ready, set the session to{" "}
+          <strong>After</strong> in the bar above and attendees see the results page.
         </p>
       </header>
 
-      <Step n={1} title="Paste the recording link" hint="From Zoom's cloud recordings. Leave it empty if it isn't ready.">
+      <Step n={1} title="Paste the recording link" hint="From Zoom's cloud recordings. The board only keeps the link; the video stays in Zoom, with Zoom's sharing settings. Leave it empty if it isn't ready.">
         <label htmlFor={`${id}-rec`} className="sr-only">
           Recording link
         </label>
         <Input id={`${id}-rec`} type="url" placeholder="https://zoom.us/rec/share/..." {...rec} />
       </Step>
 
-      <Step n={2} title="Add your cleaned-up drawings" hint="Upload each picture, then tick the question or questions it answers.">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <div>
-            <label htmlFor={`${id}-dtitle`} className="mb-1.5 block text-sm font-medium text-ink-soft">
-              Caption for the next drawing
-            </label>
-            <Input id={`${id}-dtitle`} value={drawingTitle} maxLength={120} placeholder="For example: two maps, one backbone" onChange={(e) => setDrawingTitle(e.target.value)} />
-          </div>
-          <Button variant="outline" disabled={uploading} onClick={() => fileInput.current?.click()}>
+      <Step
+        n={2}
+        title="Which questions got answered?"
+        hint="Anything you answered but didn't check off live: mark it answered in the session. For the rest, choose what happens next; attendees see your choice, except dropped ones."
+      >
+        <ul className="space-y-4">
+          {unanswered.map((q) => (
+            <li key={q.id} className="border-t border-border pt-4">
+              <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
+              <Segmented<Outcome>
+                className="mt-3"
+                label={`What happened to: ${q.text}`}
+                options={OUTCOME_OPTIONS}
+                value={q.followUp}
+                onChange={(value) => {
+                  if (value === "answered") markAnswered(q);
+                  else void store.actions?.patchQuestion(q.id, { followUp: value });
+                }}
+              />
+            </li>
+          ))}
+          {unanswered.length === 0 && <li className="text-sm text-muted-foreground">Everything is marked answered.</li>}
+        </ul>
+        {answered.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {answered.length} answered so far. They're listed in step 4, where you can move one back if you marked it by mistake.
+          </p>
+        )}
+      </Step>
+
+      <Step n={3} title="Add your cleaned-up drawings" hint="Choose or drop all of them at once. Then caption each one and tag the question it answers. Captions save when you leave the field.">
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void uploadAll(Array.from(e.dataTransfer.files));
+          }}
+          className={`flex flex-col items-center gap-3 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${dragging ? "border-primary bg-accent" : "border-input"}`}
+        >
+          <Button variant="outline" disabled={progress !== null} onClick={() => fileInput.current?.click()}>
             <ImagePlus aria-hidden />
-            {uploading ? "Uploading…" : "Upload a drawing"}
+            {progress ? `Uploading ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…` : "Upload drawings"}
           </Button>
+          <p className="text-sm text-muted-foreground">or drop them here, as many as you like</p>
           <input
             ref={fileInput}
             type="file"
             accept="image/*"
+            multiple
             className="sr-only"
             tabIndex={-1}
-            aria-label="Choose a drawing to upload"
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
+            aria-label="Choose drawings to upload"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
               event.target.value = "";
-              if (!file || !store.actions) return;
-              setUploading(true);
-              try {
-                const dataUrl = await shrinkImage(file);
-                await store.actions.addDrawing((drawingTitle.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 120), dataUrl);
-                setDrawingTitle("");
-                toast.success("Drawing added. Now tick the questions it answers.");
-              } catch {
-                toast.error("Couldn't add that picture. Try a smaller image.");
-              } finally {
-                setUploading(false);
-              }
+              void uploadAll(files);
             }}
           />
         </div>
-        <ul className="space-y-4">
-          {store.drawings.map((drawing) => (
-            <li key={drawing.id} className="grid gap-4 border-t border-border pt-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
-              <div className="space-y-2">
-                <DrawingCard drawing={drawing} />
-                <Button variant="ghost" size="sm" onClick={() => store.actions?.deleteDrawing(drawing.id)}>
-                  <Trash2 aria-hidden />
-                  Remove
-                </Button>
-              </div>
-              <fieldset>
-                <legend className="mb-1 text-sm font-semibold text-foreground">Answers these questions</legend>
-                {answered.length === 0 && <p className="text-sm text-muted-foreground">No answered questions yet.</p>}
-                {answered.map((q) => (
-                  <label key={q.id} className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2 text-sm leading-snug text-ink-soft">
-                    <input
-                      type="checkbox"
-                      checked={drawing.qids.includes(q.id)}
-                      onChange={() => store.actions?.toggleDrawing(drawing.id, q.id)}
-                      className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
-                    />
-                    {q.text}
-                  </label>
-                ))}
-              </fieldset>
-            </li>
-          ))}
-        </ul>
+        {store.drawings.length > 0 && (
+          <div>
+            <div className="hidden gap-4 pb-2 text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground sm:grid sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.3fr)_auto]">
+              <span>Drawing</span>
+              <span>Caption</span>
+              <span>Answers these questions</span>
+              <span className="sr-only">Remove</span>
+            </div>
+            <ol>
+              {store.drawings.map((drawing, i) => (
+                <DrawingRow key={drawing.id} drawing={drawing} n={i + 1} />
+              ))}
+            </ol>
+          </div>
+        )}
       </Step>
 
-      <Step n={3} title="Timestamp and summarize each answer" hint="Minutes and seconds into the recording, plus two or three plain sentences. Saves when you leave the field.">
+      <Step n={4} title="Timestamp and summarize each answer" hint="Minutes and seconds into the recording, plus two or three plain sentences. Saves when you leave the field.">
         <ul className="space-y-5">
           {answered.map((q) => (
             <AnswerFields key={q.id} q={q} />
           ))}
           {answered.length === 0 && <li className="text-sm text-muted-foreground">No answered questions yet.</li>}
-        </ul>
-      </Step>
-
-      <Step n={4} title="Decide what happens to the rest" hint="Attendees see your choice next to each question, except dropped ones.">
-        <ul className="space-y-4">
-          {unanswered.map((q) => (
-            <li key={q.id} className="border-t border-border pt-4">
-              <p className="break-words text-[1.05rem] font-medium leading-snug">{q.text}</p>
-              <Segmented
-                className="mt-3"
-                label={`What to do with: ${q.text}`}
-                options={FOLLOW_UP_OPTIONS}
-                value={q.followUp}
-                onChange={(value) => store.actions?.patchQuestion(q.id, { followUp: value })}
-              />
-            </li>
-          ))}
-          {unanswered.length === 0 && <li className="text-sm text-muted-foreground">Everything was answered.</li>}
         </ul>
       </Step>
 
