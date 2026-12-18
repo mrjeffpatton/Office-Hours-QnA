@@ -5,12 +5,11 @@ import { answerGroups, playableVideo, secondsToTimestamp, rankQuestions, recordi
 import type { Question } from "@/types";
 import { useStore } from "@/store";
 import type { FollowUp } from "@/types";
-import { useView } from "@/view";
 
 import { Button } from "./button";
 import { ShareList } from "./Live";
 import { Byline } from "./QuestionCard";
-import { Card, CopyButton, DrawingCard, Eyebrow, formatDay, safeHttps, Tag } from "./ui";
+import { DrawingCard, Eyebrow, formatDay, safeHttps, Tag } from "./ui";
 
 const FOLLOW_UP: Record<FollowUp, { label: string; tone: "sense" | "deliver" | "plain"; next: string }> = {
   carry: { label: "First up next session", tone: "sense", next: "Carried over with its votes." },
@@ -38,16 +37,16 @@ export function useResults() {
 }
 
 export function ResultsView() {
-  const { isHost, go } = useView();
   const store = useStore();
-  const { answered, unanswered, message } = useResults();
+  const { answered, unanswered } = useResults();
   const video = useRef<HTMLVideoElement>(null);
   const logged = useRef(false);
   const [started, setStarted] = useState(false);
   const [duration, setDuration] = useState(0);
   const [now, setNow] = useState(-1);
   if (!store.board) return null;
-  const shownUnanswered = isHost ? unanswered : unanswered.filter((q) => q.followUp !== "drop");
+  // Hosts see exactly what attendees see; the results message and dropped questions live in wrap-up.
+  const shownUnanswered = unanswered.filter((q) => q.followUp !== "drop");
   const recording = safeHttps(store.board.recordingUrl);
   /** Questions answered in one discussion share an answer and a time, so they show as one. */
   const groups = answerGroups(answered);
@@ -94,18 +93,6 @@ export function ResultsView() {
           </p>
         </header>
 
-        {isHost && (
-          <Card className="space-y-3">
-            <Eyebrow>Host · Send this to attendees</Eyebrow>
-            <pre className="whitespace-pre-wrap rounded-lg bg-muted p-4 font-sans text-sm leading-relaxed text-ink-soft">{message}</pre>
-            <div className="flex flex-wrap gap-2">
-              <CopyButton text={message} label="Copy message" copiedMessage="Message copied" variant="default" />
-              <Button variant="outline" onClick={() => go("wrapup")}>
-                Edit in wrap up
-              </Button>
-            </div>
-          </Card>
-        )}
       </div>
 
         <section aria-labelledby="recording-heading" className="rounded-2xl bg-night p-5 text-night-foreground sm:p-6 lg:col-span-2 lg:row-start-2">
