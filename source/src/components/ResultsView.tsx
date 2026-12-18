@@ -1,7 +1,7 @@
 import { ArrowRight, ExternalLink, PlayCircle } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
-import { playableVideo, rankQuestions, recordingLinkAt, resultsMessage, shortLabel, timestampToSeconds } from "@/logic";
+import { playableVideo, secondsToTimestamp, rankQuestions, recordingLinkAt, resultsMessage, shortLabel, timestampToSeconds } from "@/logic";
 import type { Question } from "@/types";
 import { useStore } from "@/store";
 import type { FollowUp } from "@/types";
@@ -41,14 +41,19 @@ export function ResultsView() {
   const { isHost, go } = useView();
   const store = useStore();
   const { answered, unanswered, message } = useResults();
+  const video = useRef<HTMLVideoElement>(null);
+  const logged = useRef(false);
+  const [started, setStarted] = useState(false);
+  const [duration, setDuration] = useState(0);
+  const [now, setNow] = useState(-1);
   if (!store.board) return null;
   const shownUnanswered = isHost ? unanswered : unanswered.filter((q) => q.followUp !== "drop");
   const recording = safeHttps(store.board.recordingUrl);
   const chapters = answered.filter((q) => q.timestamp);
   const openRecording = () => store.log("open_recording");
   const playable = recording ? playableVideo(recording) : "";
-  const video = useRef<HTMLVideoElement>(null);
-  const logged = useRef(false);
+  /** The title screen shows the drawing for the top answer, or any drawing. */
+  const cover = (answered.map((q) => store.drawings.find((d) => d.qids.includes(q.id))).find(Boolean) ?? store.drawings[0])?.dataUrl ?? "";
   const logOnce = () => {
     if (logged.current) return;
     logged.current = true;
@@ -59,6 +64,7 @@ export function ResultsView() {
     const at = timestampToSeconds(q.timestamp);
     const v = video.current;
     if (playable && v) {
+      setStarted(true);
       v.scrollIntoView({ behavior: "smooth", block: "center" });
       if (at !== Number.MAX_SAFE_INTEGER) v.currentTime = at;
       void v.play().catch(() => {});
@@ -70,8 +76,8 @@ export function ResultsView() {
   };
 
   return (
-    <main className="mx-auto max-w-6xl gap-10 px-4 py-8 sm:py-10 lg:grid lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="min-w-0 space-y-8">
+    <main className="mx-auto flex max-w-6xl flex-col gap-8 px-4 py-8 sm:py-10 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-x-10">
+      <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-1">
         <header className="space-y-3">
           <Eyebrow>{store.board.client ? `${store.board.client} · ` : ""}Results are ready</Eyebrow>
           <h1 className="text-balance text-3xl leading-tight sm:text-4xl">{store.board.title}</h1>
@@ -97,8 +103,9 @@ export function ResultsView() {
             </div>
           </Card>
         )}
+      </div>
 
-        <section aria-labelledby="recording-heading" className="rounded-2xl bg-night p-5 text-night-foreground sm:p-6">
+        <section aria-labelledby="recording-heading" className="rounded-2xl bg-night p-5 text-night-foreground sm:p-6 lg:col-span-2 lg:row-start-2">
           <div className="sm:flex sm:items-center sm:justify-between sm:gap-6">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-bright">Recording</p>
@@ -127,37 +134,100 @@ export function ResultsView() {
               </a>
             )}
           </div>
+          <div className={chapters.length > 0 ? "mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-6" : "mt-4"}>
           {playable && (
-            <video
-              ref={video}
-              src={playable}
-              controls
-              preload="metadata"
-              onPlay={logOnce}
-              className="mt-4 aspect-video w-full scroll-mt-24 rounded-xl bg-black"
-            >
-              <a href={recording}>Watch the recording</a>
-            </video>
+            <div className="relative max-lg:sticky max-lg:top-0 max-lg:z-10 aspect-video w-full scroll-mt-24 overflow-hidden rounded-xl bg-black">
+              <video
+                ref={video}
+                src={playable}
+                controls={started}
+                preload="metadata"
+                onPlay={() => {
+                  setStarted(true);
+                  logOnce();
+                }}
+                onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+                onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
+                className="h-full w-full"
+              >
+                <a href={recording}>Watch the recording</a>
+              </video>
+              {!started && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStarted(true);
+                    void video.current?.play().catch(() => {});
+                  }}
+                  className="group absolute inset-0 flex cursor-pointer overflow-hidden text-left"
+                  aria-label={`Play the recording of ${store.board.title}`}
+                >
+                  <span aria-hidden className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(224,122,46,0.35),transparent_60%),linear-gradient(135deg,#1d1b19,#0b0a09)]" />
+                  {cover && (
+                    <img
+                      src={cover}
+                      alt=""
+                      aria-hidden
+                      className="absolute top-1/2 right-[-6%] w-[58%] -translate-y-1/2 rotate-[-3deg] rounded-lg bg-white p-2 opacity-90 shadow-2xl transition-transform duration-300 group-hover:rotate-[-1deg] max-sm:hidden"
+                    />
+                  )}
+                  <span className={`relative flex h-full flex-col justify-between p-4 sm:p-8 ${cover ? "sm:w-[52%]" : ""}`}>
+                    <span>
+                      <span className="block text-xs font-semibold uppercase tracking-[0.16em] text-brand-bright max-sm:hidden">
+                        {store.board.client ? `${store.board.client} · ` : ""}Office hours recording
+                      </span>
+                      <span className="block font-display text-lg font-extrabold leading-tight text-night-foreground text-balance line-clamp-2 sm:mt-2 sm:line-clamp-3 sm:text-3xl">
+                        {store.board.title}
+                      </span>
+                      <span className="mt-1 block text-xs text-night-foreground/75 sm:mt-2 sm:text-sm">
+                        {store.board.startsAt > 0 && formatDay(store.board.startsAt)}
+                        {duration > 0 && ` · ${secondsToTimestamp(duration)}`}
+                        {chapters.length > 0 && ` · ${chapters.length} answer${chapters.length === 1 ? "" : "s"} to jump to`}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <span className="flex size-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform group-hover:scale-105 sm:size-16">
+                        <PlayCircle className="size-6 sm:size-8" aria-hidden />
+                      </span>
+                      <span className="text-sm font-semibold text-night-foreground">Play from the start</span>
+                    </span>
+                  </span>
+                </button>
+              )}
+            </div>
           )}
           {recording && chapters.length > 0 && (
-            <ol className="mt-4 divide-y divide-night-line border-t border-night-line">
-              {chapters.map((q) => (
+            <div className="lg:relative">
+            <div className="lg:absolute lg:inset-0 lg:flex lg:flex-col">
+            <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-night-muted lg:mt-0 lg:pb-2">Jump to an answer</p>
+            <ol className="divide-y divide-night-line border-t border-night-line lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+              {chapters.map((q, i) => {
+                const at = timestampToSeconds(q.timestamp);
+                const next = chapters.slice(i + 1).find((c) => timestampToSeconds(c.timestamp) > at);
+                const playing = started && now >= at && (!next || now < timestampToSeconds(next.timestamp));
+                return (
                 <li key={q.id}>
                   <button
                     type="button"
                     onClick={() => (playable ? watchAt(q) : document.getElementById(`answer-${q.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }))}
                     title={q.text}
-                    className="grid min-h-11 w-full cursor-pointer grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2 py-2 text-left text-sm hover:text-brand-bright"
+                    aria-current={playing ? "true" : undefined}
+                    className={`grid min-h-11 w-full cursor-pointer grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2 rounded-md px-2 py-2.5 text-left text-sm hover:text-brand-bright ${playing ? "bg-white/10" : ""}`}
                   >
                     <span className="font-semibold tabular-nums text-brand-bright">{q.timestamp}</span>
-                    <span className="truncate">{shortLabel(q)}</span>
+                    <span className="line-clamp-2">{shortLabel(q)}</span>
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ol>
+            </div>
+            </div>
           )}
+          </div>
         </section>
 
+      <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-start-3">
         <section aria-labelledby="answered-heading" className="space-y-4">
           <h2 id="answered-heading" className="text-2xl">
             What we answered
@@ -248,7 +318,7 @@ export function ResultsView() {
         )}
       </div>
 
-      <aside className="mt-10 space-y-6 lg:mt-0">
+      <aside className="space-y-6 lg:col-start-2 lg:row-start-1">
         <div className="space-y-3">
           <Eyebrow>What happens next</Eyebrow>
           <ul className="space-y-3 text-sm leading-relaxed text-ink-soft">
