@@ -10,7 +10,7 @@ import { useView } from "@/view";
 import { Button } from "../button";
 import { Input, Textarea } from "../fields";
 import { useResults } from "../ResultsView";
-import { Card, CopyButton, Eyebrow, Segmented } from "../ui";
+import { Card, CopyButton, Eyebrow, PictureViewer, Segmented } from "../ui";
 
 type Outcome = FollowUp | "answered";
 
@@ -156,6 +156,7 @@ function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
   const store = useStore();
   const id = useId();
   const markAnswered = useMarkAnswered();
+  const [viewing, setViewing] = useState(false);
   const caption = useDraft(drawing.title, (v) => store.actions?.renameDrawing(drawing.id, v.trim().slice(0, 120)));
   const byId = new Map(store.questions.map((q) => [q.id, q]));
   const tagged = drawing.qids.map((qid) => byId.get(qid)).filter((q): q is Question => Boolean(q));
@@ -165,9 +166,10 @@ function DrawingRow({ drawing, n }: { drawing: Drawing; n: number }) {
 
   return (
     <li className="grid gap-3 border-t border-border py-4 sm:grid-cols-[13.5rem_minmax(0,1fr)_minmax(0,1.3fr)_auto] sm:items-start sm:gap-4">
-      <a href={drawing.dataUrl} target="_blank" rel="noreferrer" title="Open full size" className="block overflow-hidden rounded-lg border border-border bg-card">
+      <button type="button" onClick={() => setViewing(true)} title="Open full size" className="block cursor-zoom-in overflow-hidden rounded-lg border border-border bg-card">
         <img src={drawing.dataUrl} alt={`Drawing ${n}: ${drawing.title || "no caption yet"}`} loading="lazy" className="block aspect-[8/5] w-full object-contain" />
-      </a>
+      </button>
+      {viewing && <PictureViewer src={drawing.dataUrl} title={drawing.title} onClose={() => setViewing(false)} />}
       <div>
         <label htmlFor={`${id}-cap`} className="mb-1.5 block text-sm font-medium text-ink-soft sm:sr-only">
           Caption

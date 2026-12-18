@@ -1,5 +1,5 @@
-import { Check, Copy } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Check, Copy, Download, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -117,15 +117,46 @@ export function formatDay(ts: number): string {
 
 export const safeHttps = (url: string) => (/^https:\/\//i.test(url.trim()) ? url.trim() : "");
 
+/** A picture shown full size over the page, with Download and Close. Browsers won't open an embedded picture in a tab of its own, so it opens here. */
+export function PictureViewer({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const file = `${(title || "drawing").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "drawing"}.jpg`;
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title || "Drawing"} className="fixed inset-0 z-50 flex flex-col bg-black/85 p-4" onClick={onClose}>
+      <div className="flex items-center justify-between gap-3 pb-3" onClick={(e) => e.stopPropagation()}>
+        <p className="min-w-0 truncate font-hand text-2xl text-white">{title}</p>
+        <div className="flex shrink-0 gap-2">
+          <a href={src} download={file} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/90 px-4 text-sm font-semibold text-foreground hover:bg-white">
+            <Download className="size-4" aria-hidden />
+            Download
+          </a>
+          <button type="button" onClick={onClose} className="inline-flex size-11 cursor-pointer items-center justify-center rounded-full bg-white/90 text-foreground hover:bg-white" aria-label="Close">
+            <X className="size-5" aria-hidden />
+          </button>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <img src={src} alt={title || "Drawing"} className="max-h-full max-w-full rounded-lg bg-white object-contain" onClick={(e) => e.stopPropagation()} />
+      </div>
+    </div>
+  );
+}
+
 export function DrawingCard({ drawing, className }: { drawing: Drawing; className?: string }) {
+  const [open, setOpen] = useState(false);
   return (
     <figure className={cn("overflow-hidden rounded-xl border border-border bg-card", className)}>
-      <a href={drawing.dataUrl} target="_blank" rel="noreferrer" title="Open full size">
+      <button type="button" onClick={() => setOpen(true)} title="Open full size" className="block w-full cursor-zoom-in">
         <img src={drawing.dataUrl} alt={`Drawing: ${drawing.title}`} loading="lazy" className="block aspect-[8/5] w-full object-contain" />
-      </a>
+      </button>
       <figcaption className="border-t border-border px-4 py-2">
         <span className="font-hand text-xl leading-tight text-foreground">{drawing.title}</span>
       </figcaption>
+      {open && <PictureViewer src={drawing.dataUrl} title={drawing.title} onClose={() => setOpen(false)} />}
     </figure>
   );
 }
